@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 
+const HOURS = Array.from({ length: 24 }, (_, index) => index);
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
 /**
  * ThreatHeatmap — Time-based heatmap visualization showing threat
  * intensity across hours and days. Enterprise SOC style.
@@ -21,27 +24,21 @@ export default function ThreatHeatmap({ api }) {
     return () => clearInterval(interval);
   }, [api]);
 
-  const hours = Array.from({ length: 24 }, (_, i) => i);
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
   // Build heatmap data from alerts
   const heatmapData = useMemo(() => {
     const grid = {};
-    days.forEach((d) => {
+    DAYS.forEach((d) => {
       grid[d] = {};
-      hours.forEach((h) => { grid[d][h] = 0; });
+      HOURS.forEach((h) => { grid[d][h] = 0; });
     });
 
     alerts.forEach((alert) => {
-      try {
-        const date = new Date(alert.timestamp);
-        const dayIdx = date.getDay(); // 0=Sun
-        const dayName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dayIdx];
-        const hour = date.getHours();
-        if (grid[dayName]) {
-          grid[dayName][hour] = (grid[dayName][hour] || 0) + 1;
-        }
-      } catch {}
+      const date = new Date(alert.timestamp);
+      if (Number.isNaN(date.getTime())) return;
+      const dayIdx = date.getDay(); // 0=Sun
+      const dayName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dayIdx];
+      const hour = date.getHours();
+      if (grid[dayName]) grid[dayName][hour] = (grid[dayName][hour] || 0) + 1;
     });
 
     return grid;
@@ -71,7 +68,7 @@ export default function ThreatHeatmap({ api }) {
       <div style={{ display: 'flex', flex: 1, gap: '2px' }}>
         {/* Day labels */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginRight: '4px', paddingTop: '18px' }}>
-          {days.map((d) => (
+          {DAYS.map((d) => (
             <div
               key={d}
               style={{
@@ -92,7 +89,7 @@ export default function ThreatHeatmap({ api }) {
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           {/* Hour labels */}
           <div style={{ display: 'flex', gap: '2px' }}>
-            {hours.filter((_, i) => i % 3 === 0).map((h) => (
+            {HOURS.filter((_, i) => i % 3 === 0).map((h) => (
               <div
                 key={h}
                 style={{
@@ -109,9 +106,9 @@ export default function ThreatHeatmap({ api }) {
           </div>
 
           {/* Cells */}
-          {days.map((day) => (
+          {DAYS.map((day) => (
             <div key={day} style={{ display: 'flex', gap: '2px' }}>
-              {hours.map((hour) => {
+              {HOURS.map((hour) => {
                 const value = heatmapData[day]?.[hour] || 0;
                 const isHovered = hoveredCell?.day === day && hoveredCell?.hour === hour;
                 return (

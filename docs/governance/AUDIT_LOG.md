@@ -1,0 +1,221 @@
+# SentinelMesh living audit log
+
+This file records what was inspected, what was changed, what evidence was produced, and which claims are safe to make. It must not contain secret values, tokens, personal data, or copied production payloads.
+
+## Audit policy
+
+Every behavior-changing pull request must:
+
+1. Reference a backlog item and any relevant finding below.
+2. State the pre-change and post-change behavior.
+3. Include commands and evidence used to verify the result.
+4. Review security, data, reliability, model, UI, and operational impact as applicable.
+5. Document failure behavior and rollback.
+6. Update architecture, runbook, API/schema, and interview documentation in the same change.
+7. Mark findings closed only when acceptance evidence is linked.
+
+Severity meanings:
+
+- **Critical:** credible secret compromise, uncontrolled privileged access, or severe data/security exposure requiring immediate containment.
+- **High:** material correctness, security, reliability, or audit failure that blocks production readiness.
+- **Medium:** important weakness with bounded impact or a viable operational workaround.
+- **Low:** maintainability, consistency, or polish issue.
+
+Status meanings:
+
+- **Open:** no implemented mitigation.
+- **In progress:** implementation exists on an active branch but is not accepted.
+- **Mitigated:** risk reduced; permanent remediation remains.
+- **Closed:** acceptance evidence reviewed and linked.
+- **Accepted:** explicitly accepted for a bounded scope and review date.
+
+## Baseline record
+
+| Field | Value |
+|---|---|
+| Audit date | 2026-08-18 |
+| Repository | `https://github.com/Aruisop/Smesh` |
+| Baseline branch | `origin/main` |
+| Baseline commit | `914c836` |
+| Program branch | `next-generation-smesh` |
+| Previous local main | `450b263` |
+| Baseline working tree | Clean before branch creation |
+| Scope | Source, event flow, ML, API/auth, React UI, Docker/Compose, Kubernetes, CI, docs, repository hygiene |
+
+### Baseline verification performed
+
+| Check | Observed result |
+|---|---|
+| GitHub remote refresh | `origin/main` advanced from `450b263` to `914c836`; two README-only commits found |
+| Gateway syntax | Passed Node syntax check |
+| Python syntax | Eight Python files parsed successfully with `ast` |
+| Go verification | `go test ./...` passed compilation; repository reported no Go test files |
+| Frontend production build | Passed; 2,548 modules transformed |
+| Frontend bundle | Main JS 710.75 kB minified / 212.64 kB gzip; Vite emitted >500 kB warning |
+| Frontend lint | Failed because ESLint 8 is installed while config imports ESLint 9 `eslint/config` API |
+| Compose validation | Root, production, and infra configurations parsed; obsolete `version` warnings observed |
+| Automated test inventory | No substantive unit/integration test suites found |
+| Repository status after build | Clean because generated `dist` is ignored |
+
+The absence of a test failure is not evidence that runtime behavior is correct when no relevant test exists.
+
+## Findings register
+
+| ID | Severity | Area | Finding | Evidence location | Planned remediation | Status |
+|---|---|---|---|---|---|---|
+| AUD-001 | Critical | Secrets | Tracked `.token` matches a GitHub credential format; value was not displayed or used | Git history; introduced by `e9b1f60` | NG-SEC-001 | Mitigated — removed from the branch index and ignored; revocation and history purge remain |
+| AUD-002 | High | Build security | Baseline service ignores did not cover every context or environment-file variant; threat-engine had no `.dockerignore` | Dockerfiles and workspace contexts | NG-SEC-002 | Mitigated — all service contexts now exclude environment/token artifacts |
+| AUD-003 | High | Authentication | JWT appears in callback query, localStorage, and a non-HttpOnly cookie | Gateway callback and AuthContext | NG-SEC-004 | Mitigated — browser flow uses an HttpOnly cookie; integration security test remains |
+| AUD-004 | High | Authentication | Known development JWT secret is used when configuration is absent | Gateway configuration | NG-SEC-003 | Mitigated — production startup now requires `JWT_SECRET` |
+| AUD-005 | High | Authorization | Demo endpoint issues analyst JWT without authentication and no environment gate | `/api/auth/demo` | NG-SEC-005 | Mitigated — disabled by default in production; explicit production enablement remains possible |
+| AUD-006 | High | Authorization | No role/entitlement enforcement after authentication | Gateway routes | NG-IAM-001 | Open |
+| AUD-007 | High | OAuth reliability | OAuth state is process-local while Kubernetes proposes multiple gateway replicas | Gateway state map; Kubernetes replicas | NG-IAM-002 | Open |
+| AUD-008 | High | Event contracts | Message schema is implicit; tracked runtime logs show Go JSON type mismatch | Python producers, Go struct, `threat-out.txt` | NG-EVT-001/002 | In progress — v1 schemas, lineage, legacy normalization, and unit tests implemented |
+| AUD-009 | High | Event recovery | Consumers do not reclaim abandoned pending messages | Python/Go Stream loops | NG-EVT-004 | In progress — unique consumers and `XAUTOCLAIM` implemented; crash test remains |
+| AUD-010 | High | Event loss | Poison/processing errors are acknowledged without a DLQ | Anomaly detector and threat engine | NG-EVT-005 | In progress — bounded retry and atomic DLQ transfer implemented; Redis integration test remains |
+| AUD-011 | High | Idempotency | Derived writes and counters are separate and not idempotent | Threat-engine Redis operations | NG-EVT-006/007 | In progress — event-keyed dedupe and atomic Lua materialization implemented |
+| AUD-012 | High | Scaling | Static consumer names and process-local alert counter are not replica-safe | Detector/engine constants and K8s replicas | NG-EVT-003/006 | In progress — process-unique consumers and deterministic alert IDs implemented |
+| AUD-013 | High | Live delivery | Pub/Sub plus cardinality/ZSET polling can duplicate, replay wrong, skip, or stop emitting alerts | Gateway subscription and 2-second poll | NG-EVT-009 | In progress — event-ID dedupe and chronological polling fallback implemented |
+| AUD-014 | High | ML validity | Live categorical codes are not guaranteed to match fitted encoders; test encoders are fitted independently | Dataset preprocessing and feature mapping | NG-ML-001 | Open |
+| AUD-015 | High | ML validity | `event_type` influences model feature values, leaking simulation label knowledge | Feature mapping | NG-ML-002 | Open |
+| AUD-016 | Medium | ML governance | Live anomaly score and evaluation score use inconsistent normalization; score is not calibrated probability | Model evaluation and inference | NG-ML-004/007 | Open |
+| AUD-017 | Medium | ML domain | NSL-KDD does not natively validate modern O-RAN/SCTP/NAS/RRC behavior | Dataset/model scope | NG-ML-008 | Open |
+| AUD-018 | High | API correctness | `zRange` is called with ignored `WITHSCORES`; attacker list expects score objects | `/api/attackers`, installed node-redis API | NG-API-001 | Mitigated — `zRangeWithScores` adapter and regression test added |
+| AUD-019 | Medium | API/UI contract | Recent traffic omits destination port required by protocol analysis | Go traffic materialization and ProtocolBreakdown | NG-API-002 | In progress — next-generation traffic materialization now includes source/destination ports |
+| AUD-020 | High | API/UI load | Overview polling is approximately 1.5 requests/s per analyst and can exceed the 500/15-minute limit | Component intervals and gateway limiter | NG-UI-002/NG-API-006 | Open |
+| AUD-021 | Medium | Query semantics | Live feed REST path is ordered by threat score rather than event time | `alerts_by_score` endpoint | NG-EVT-008 | In progress — new alerts use `alerts_by_time`; labeled legacy fallback remains |
+| AUD-022 | Medium | UI correctness | Threat, geo and analytics sidebar states render the overview; O-RAN feed is not domain-filtered | Dashboard render switch | NG-UI-001/003 | Open |
+| AUD-023 | Medium | UI truthfulness | Geo positions, worker health, policy “RAG,” and parts of topology/ML confidence are synthetic or hard-coded without sufficient provenance | React components and audit route | NG-UI-008/NG-OPS-004 | Open |
+| AUD-024 | Medium | Posture model | Cumulative counters make posture and some policy risks degrade permanently | O-RAN posture/policy routes | Backlog refinement required | Open |
+| AUD-025 | Medium | Local configuration | Gateway requires password-bearing Redis URL while Compose Redis/examples do not define a password contract | Gateway, Compose and env examples | NG-CFG-001 | Mitigated — structured Redis options support passwordless local and authenticated remote instances |
+| AUD-026 | Medium | Frontend configuration | Code uses `VITE_API_URL`; deployment guide names an unused variable and default URL bypasses local proxy | AuthContext, guide, Vite config | NG-CFG-001 | Open |
+| AUD-027 | Medium | CI quality | CI builds images but does not run substantive Python, Node, React, contract, recovery, or security tests | GitHub Actions workflow | NG-QA-001–008 | In progress — contract, Python, Go, gateway, lint, and frontend build gates added |
+| AUD-028 | Medium | Kubernetes | Referenced ConfigMap/Secret are undefined; persistence, probes, resources, policies and TLS absent | Kubernetes manifest | NG-DEP-002/004 | Open |
+| AUD-029 | Medium | Image reproducibility | Node images use `npm install`; Python uses minimum ranges; model data is downloaded without checksum | Dockerfiles and requirements | NG-QA-008 | Open |
+| AUD-030 | Medium | Model artifact | Production volume can mask build-time model and trigger runtime retraining | Production Compose and model loader | NG-QA-008/NG-ML-004 | Open |
+| AUD-031 | Medium | Observability | Metrics endpoint exists, but no deployed Prometheus/Grafana, traces, SLOs, or worker health checks | Gateway metrics and infra | NG-OPS-001–004 | Open |
+| AUD-032 | Medium | Testing | Go compiles with no tests; frontend lint is broken; no substantive test suites found | Verification record | NG-QA-001–006 | Mitigated — 9 Python, 5 Go, and 13 gateway tests pass; frontend lint executes |
+| AUD-033 | Low | Repository hygiene | Tracked executable, diagnostic text outputs, failed API response JSON, unused assets and no referenced license file | Git tree | NG-REP-001 | Mitigated — executable untracked/ignored; remaining diagnostics and licensing work stays open |
+| AUD-034 | Low | Documentation | README ports/routes, service descriptions, feature counts, cluster wording and maturity claims drift from code | README and deployment guide | Phase 0 documentation pass | Mitigated — baseline claims corrected and capability labels introduced |
+| AUD-035 | Low | Performance | Frontend main bundle exceeds Vite’s warning threshold | Production build output | NG-UI-012 | Mitigated — route/vendor chunks now keep every emitted JS chunk below 500 kB |
+
+## Capability-claim audit
+
+| Capability | Baseline classification | Safe statement |
+|---|---|---|
+| Redis event processing | Partially implemented | Two Redis Stream consumer-group stages exist; recovery and DLQ controls are planned |
+| Real-time alerts | Partially implemented | Socket.IO receives Redis alert signals; duplicate/recovery behavior needs correction |
+| ML anomaly detection | Partially implemented | Isolation Forest inference is implemented on mapped features; mapping and governance are being strengthened |
+| O1 integration | Experimental simulation | The generator emits O1-like PM counter snapshots for eight simulated cells |
+| A1 policy audit | Experimental simulation | A deterministic proof-of-concept returns fixed rule outcomes from policy risk fields |
+| MITRE/FiGHT | Partially implemented | Code-defined mappings enrich known event types; external conformance is not certified |
+| OAuth/JWT security | Partially implemented | GitHub OAuth state and JWT verification exist; session/RBAC controls are not production-ready |
+| Prometheus observability | Partially implemented | A compatible text metrics endpoint exists; monitoring deployment and SLOs do not |
+| Kubernetes readiness | Proposed intent | A starter manifest exists but lacks required production controls |
+| CI/CD | Partially implemented | Main-branch container builds are active; comprehensive tests/security gates and deployment are not |
+
+## Change audit entries
+
+### AUDIT-ENTRY-2026-08-18-001 — program initialization
+
+- Refreshed `origin` from the user-specified GitHub repository.
+- Observed current `origin/main` at `914c836`, two README commits beyond local main.
+- Left local `main` unchanged.
+- Created `next-generation-smesh` directly from `origin/main`.
+- Added roadmap, architecture, interview, backlog, ADR, PR, and audit documentation in the working tree.
+- No feature implementation, secret use, remote push, or remote branch creation was performed.
+- Baseline security and correctness findings remain open until separate reviewed changes provide evidence.
+
+### AUDIT-ENTRY-2026-08-19-002 — secure, traceable incident slice
+
+- **Backlog IDs:** NG-SEC-001–005, NG-EVT-001–009, NG-API-001/002,
+  NG-QA-001–006, NG-UI-007/012, NG-REP-001.
+- **Finding IDs:** AUD-001–005, AUD-008–013, AUD-018/019/021/025/027,
+  AUD-032–035.
+- **ADR:** ADR-0001.
+- **Baseline commit:** `914c836`.
+- **Change commit/PR:** Local change set; commit identifier recorded after final validation.
+- **Pre-change behavior:** Events had no stable lineage or schemas; failures were
+  acknowledged or stranded; materialized writes were non-atomic; alerts used
+  replica-local IDs; browser JWTs appeared in URLs and localStorage; alert order,
+  attacker scores, realtime delivery, lint, and bundle size had known defects.
+- **Post-change behavior:** Three versioned contracts and deterministic causal
+  lineage span signal, anomaly, alert, API, and investigation UI. Redis consumers
+  use unique identities, stale-message recovery, bounded retries, DLQs, event-keyed
+  dedupe, and atomic derived writes. Browser sessions use HttpOnly cookies. The UI
+  displays evidence IDs, simulation provenance, model/rule versions, and a score
+  waterfall. Alert retrieval is chronological with an explicit legacy fallback.
+- **Security/data review:** `.token` and the compiled `.exe` were removed from the
+  Git index but preserved locally and ignored. No secret value was read, printed,
+  copied, or used. Repository history still contains the credential and requires
+  revocation plus an explicitly authorized history purge. Docker contexts now
+  exclude environment variants, tokens, and binaries; runtime containers use
+  non-root users where supported by this change.
+- **Failure and recovery review:** Redis Lua scripts make publish/materialization/
+  dedupe/ack one server-side boundary. Failed messages remain pending before the
+  retry limit and transfer atomically to a DLQ after exhaustion. The scripts target
+  the current single Redis instance and are not Redis Cluster hash-slot designs.
+- **Commands/tests executed:** `python -m unittest discover -s tests -v` for both
+  Python services; `go test ./...`; gateway Jest with `--runInBand`; frontend
+  ESLint; Vite production build; `python scripts/validate_contracts.py`.
+- **Observed results:** 9 Python tests, 5 Go tests, and 13 gateway tests passed.
+  Frontend lint reported zero errors and one Fast Refresh warning. Production build
+  transformed 2,549 modules; largest JS chunk was charting at 372.79 kB, replacing
+  the baseline 710.75 kB monolith and removing the size warning.
+- **Artifacts:** Event schemas, ADR-0001, stream recovery runbook, CI gates, API
+  adapters/tests, secure browser session flow, explainable investigation UI.
+- **Rollback:** Code rollback is consumer-compatible because new consumers accept
+  legacy messages. Roll back in reverse deployment order and preserve streams,
+  DLQs, and dedupe keys. Destructive rollback was not executed.
+- **Documentation updated:** Architecture/contracts, ADR, runbook, audit register,
+  README/deployment corrections, PR template, roadmap/backlog status.
+- **Residual risk:** Redis-backed crash/reclaim integration tests, durable incident
+  storage, RBAC, distributed OAuth state, ML leakage/encoder correction, credential
+  revocation/history purge, and production deployment controls remain open.
+- **Local-only artifact:** `docs/next-generation/INTERVIEW_PLAYBOOK.md` is ignored
+  by Git and excluded from all commits at the user's instruction.
+
+## Template for future audit entries
+
+```markdown
+### AUDIT-ENTRY-YYYY-MM-DD-NNN — short title
+
+- **Backlog IDs:**
+- **Finding IDs:**
+- **ADR:**
+- **Baseline commit:**
+- **Change commit/PR:**
+- **Pre-change behavior:**
+- **Post-change behavior:**
+- **Security/data review:**
+- **Failure and recovery review:**
+- **Commands/tests executed:**
+- **Observed results:**
+- **Artifacts:**
+- **Rollback procedure tested:**
+- **Documentation updated:**
+- **Residual risk and owner:**
+```
+
+## Finding closure template
+
+A finding may be marked Closed only after adding:
+
+```markdown
+- **Closure date:**
+- **Fix commit/PR:**
+- **Acceptance criteria:**
+- **Evidence:**
+- **Regression test:**
+- **Operational verification:**
+- **Reviewer:**
+- **Residual risk:**
+```
+
+## Audit review cadence
+
+- Review Critical and High findings before every milestone release.
+- Review Medium findings at least once per milestone.
+- Re-run repository, dependency, container, contract, and documentation checks in CI.
+- Revisit accepted risks on their recorded date or after relevant architecture changes.
+- Publish a release evidence index linking commits, images, schemas, model artifacts, test reports, runbooks, and rollback results.

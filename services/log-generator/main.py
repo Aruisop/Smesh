@@ -20,12 +20,15 @@ from datetime import datetime, timezone
 
 import redis
 
+from event_contract import build_network_event
+
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("REDIS_PORT", 6379))
 STREAM_NAME = "network_logs"
 O1_TELEMETRY_KEY = "o1_telemetry"
 RAN_CELLS_KEY = "ran_cells"
 LOG_INTERVAL = float(os.getenv("LOG_INTERVAL", 0.5))
+SCENARIO_ID = os.getenv("SCENARIO_ID", "baseline-simulation")
 
 PROTOCOLS = ["TCP", "UDP", "ICMP", "DNS"]
 COMMON_PORTS = [22, 53, 80, 443, 3306, 3389, 5432, 8080, 8443]
@@ -395,7 +398,7 @@ def main():
     telemetry_tick = 0
 
     while True:
-        log_entry = generate_log()
+        log_entry = build_network_event(generate_log(), scenario_id=SCENARIO_ID)
         r.xadd(STREAM_NAME, {"data": json.dumps(log_entry)}, maxlen=10000)
         count += 1
 

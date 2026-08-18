@@ -1,9 +1,21 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import AuthCallback from './pages/AuthCallback';
 import { AuthProvider, useAuth } from './context/AuthContext';
+
+const Login = lazy(() => import('./pages/Login'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const AuthCallback = lazy(() => import('./pages/AuthCallback'));
+
+function AppLoader({ label = 'Initializing SentinelMesh...' }) {
+  return (
+    <div className="flex-center" style={{ height: '100vh' }}>
+      <div className="app-loader">
+        <div className="app-loader-ring"></div>
+        <span style={{ color: 'var(--text-secondary)', marginTop: '1rem' }}>{label}</span>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Protected Route — redirects unauthenticated users to /login
@@ -12,16 +24,7 @@ const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
   
   if (loading) {
-    return (
-      <div className="flex-center" style={{ height: '100vh' }}>
-        <div className="app-loader">
-          <div className="app-loader-ring"></div>
-          <span style={{ color: 'var(--text-secondary)', marginTop: '1rem' }}>
-            Initializing SentinelMesh...
-          </span>
-        </div>
-      </div>
-    );
+    return <AppLoader />;
   }
   
   if (!user) {
@@ -54,7 +57,9 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <AppRoutes />
+        <Suspense fallback={<AppLoader label="Loading security workspace..." />}>
+          <AppRoutes />
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
   );

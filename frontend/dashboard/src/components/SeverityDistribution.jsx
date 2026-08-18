@@ -66,7 +66,7 @@ export default function SeverityDistribution({ api }) {
             strokeWidth={strokeWidth}
           />
           {/* Data segments */}
-          {segments.map((seg, i) => (
+          {segments.map((seg) => (
             <circle
               key={seg.key}
               cx={size / 2}

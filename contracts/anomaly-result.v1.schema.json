@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sentinelmesh.dev/contracts/anomaly-result.v1.schema.json",
+  "title": "Sentinel Mesh Anomaly Result v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "source_event_id",
+    "correlation_id",
+    "causation_id",
+    "occurred_at",
+    "ingested_at",
+    "analyzed_at",
+    "producer",
+    "synthetic",
+    "timestamp",
+    "src_ip",
+    "dst_ip",
+    "event_type",
+    "anomaly_score",
+    "is_anomalous",
+    "status",
+    "model"
+  ],
+  "properties": {
+    "schema_version": { "const": "sentinel.anomaly-result.v1" },
+    "event_id": { "type": "string", "minLength": 8 },
+    "source_event_id": { "type": "string", "minLength": 8 },
+    "correlation_id": { "type": "string", "minLength": 8 },
+    "causation_id": { "type": "string", "minLength": 8 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "ingested_at": { "type": "string", "format": "date-time" },
+    "analyzed_at": { "type": "string", "format": "date-time" },
+    "producer": {
+      "type": "object",
+      "required": ["service", "version"],
+      "properties": {
+        "service": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "synthetic": { "type": "boolean" },
+    "scenario_id": { "type": ["string", "null"] },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "src_ip": { "type": "string" },
+    "dst_ip": { "type": "string" },
+    "event_type": { "type": "string" },
+    "anomaly_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "is_anomalous": { "type": "boolean" },
+    "status": { "enum": ["normal", "anomalous"] },
+    "model": {
+      "type": "object",
+      "required": ["name", "version", "feature_schema_version", "score_semantics"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "feature_schema_version": { "type": "string" },
+        "score_semantics": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

@@ -7,14 +7,14 @@ import { Shield, Loader, AlertCircle } from 'lucide-react';
  * OAuth Callback Page
  * 
  * This page is where GitHub OAuth redirects to after the user authorizes.
- * The API gateway redirects here with ?token=... in the URL.
+ * The API gateway redirects here after setting an HttpOnly session cookie.
  * 
  * Flow:
  * 1. User clicks "Continue with GitHub" → redirects to API /api/auth/github
  * 2. API redirects to GitHub authorize page
  * 3. User authorizes → GitHub redirects to API callback
- * 4. API exchanges code for token, creates JWT, redirects HERE with ?token=jwt
- * 5. This page extracts the token, stores it, verifies it, then redirects to /dashboard
+ * 4. API exchanges the code, creates a server-managed session cookie, and redirects HERE
+ * 5. This page verifies the cookie-backed session, then redirects to /dashboard
  */
 export default function AuthCallback() {
   const navigate = useNavigate();
@@ -40,16 +40,7 @@ export default function AuthCallback() {
         return;
       }
 
-      // Extract token
-      const token = searchParams.get('token');
-      if (!token) {
-        setStatus('error');
-        setErrorMsg('No authentication token received.');
-        return;
-      }
-
-      // Verify and store token
-      const success = await handleOAuthCallback(token);
+      const success = await handleOAuthCallback();
       if (success) {
         setStatus('success');
         // Small delay for the user to see success state, then redirect
@@ -58,7 +49,7 @@ export default function AuthCallback() {
         }, 500);
       } else {
         setStatus('error');
-        setErrorMsg('Failed to verify authentication token.');
+        setErrorMsg('Failed to verify the authenticated session.');
       }
     };
 

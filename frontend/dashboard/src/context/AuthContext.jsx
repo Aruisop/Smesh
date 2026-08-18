@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useContext, useCallback, useRef } from 'react';
+import React, { createContext, useState, useEffect, useContext, useCallback, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { io } from 'socket.io-client';
 
@@ -17,118 +17,104 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [socket, setSocket] = useState(null);
   const socketRef = useRef(null);
 
-  const api = axios.create({
+  const api = useMemo(() => axios.create({
     baseURL: API_URL,
     withCredentials: true,
-  });
-
-  api.interceptors.request.use((config) => {
-    const token = localStorage.getItem('sentinel_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  });
+  }), []);
 
   // Initialize Socket.IO when user is authenticated
-  const initSocket = useCallback((token) => {
+  const initSocket = useCallback(() => {
     if (socketRef.current?.connected) return socketRef.current;
 
-    const socket = io(WS_URL, {
-      auth: { token },
+    const nextSocket = io(WS_URL, {
+      withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 10,
       reconnectionDelay: 2000,
     });
 
-    socket.on('connect', () => {
+    nextSocket.on('connect', () => {
       console.log('[Socket.IO] Connected');
     });
 
-    socket.on('connect_error', (err) => {
+    nextSocket.on('connect_error', (err) => {
       console.warn('[Socket.IO] Connection error:', err.message);
     });
 
-    socketRef.current = socket;
-    return socket;
+    socketRef.current = nextSocket;
+    setSocket(nextSocket);
+    return nextSocket;
   }, []);
 
   const disconnectSocket = useCallback(() => {
     if (socketRef.current) {
       socketRef.current.disconnect();
       socketRef.current = null;
+      setSocket(null);
     }
   }, []);
 
-  const verifyToken = useCallback(async (token) => {
+  const verifySession = useCallback(async () => {
     try {
-      const response = await api.get('/auth/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get('/auth/me');
       setUser(response.data.user);
-      initSocket(token);
+      initSocket();
       return true;
     } catch (err) {
       console.error('[Auth] Token verification failed:', err.message);
-      localStorage.removeItem('sentinel_token');
       setUser(null);
       return false;
     }
-  }, [initSocket]);
+  }, [api, initSocket]);
 
   useEffect(() => {
     const init = async () => {
-      const token = localStorage.getItem('sentinel_token');
-      if (token) {
-        await verifyToken(token);
-      }
+      await verifySession();
       setLoading(false);
     };
     init();
 
     return () => disconnectSocket();
-  }, [verifyToken, disconnectSocket]);
+  }, [verifySession, disconnectSocket]);
 
-  const handleOAuthCallback = useCallback(async (token) => {
-    if (!token) {
-      setError('No token received from OAuth');
-      return false;
-    }
-    localStorage.setItem('sentinel_token', token);
-    const success = await verifyToken(token);
+  const handleOAuthCallback = useCallback(async () => {
+    const success = await verifySession();
     if (!success) setError('Failed to verify OAuth token');
     return success;
-  }, [verifyToken]);
+  }, [verifySession]);
 
   const loginDemo = useCallback(async () => {
     try {
       setError(null);
       const response = await api.post('/auth/demo');
-      const { token, user: userData } = response.data;
-      localStorage.setItem('sentinel_token', token);
+      const { user: userData } = response.data;
       setUser(userData);
-      initSocket(token);
+      initSocket();
       return true;
     } catch (err) {
       console.error('[Auth] Demo login failed:', err.message);
       setError('Demo login failed. Is the API server running?');
       return false;
     }
-  }, [initSocket]);
+  }, [api, initSocket]);
 
   const loginGithub = useCallback(() => {
     window.location.href = `${API_URL}/auth/github`;
   }, []);
 
   const logout = useCallback(async () => {
-    try { await api.post('/auth/logout'); } catch {}
-    localStorage.removeItem('sentinel_token');
+    try {
+      await api.post('/auth/logout');
+    } catch (err) {
+      console.warn('[Auth] Server logout failed; clearing local session state.', err.message);
+    }
     disconnectSocket();
     setUser(null);
-  }, [disconnectSocket]);
+  }, [api, disconnectSocket]);
 
   const value = {
     user,
@@ -140,8 +126,7 @@ export const AuthProvider = ({ children }) => {
     logout,
     handleOAuthCallback,
     api,
-    socket: socketRef.current,
-    token: localStorage.getItem('sentinel_token'),
+    socket,
   };
 
   return (

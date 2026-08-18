@@ -18,6 +18,8 @@ export default function AlertInvestigation({ alert, onClose }) {
     ['rogue_basestation', 'handover_hijack', 'signaling_storm',
      'unauthorized_slice_access', 'imsi_catcher'].includes(alert.event_type);
   const ranCtx = alert.ran_context || {};
+  const scoreExplanation = alert.score_explanation;
+  const contributions = scoreExplanation?.contributions || [];
 
   const severityColor = {
     HIGH: 'var(--status-high)',
@@ -67,6 +69,17 @@ export default function AlertInvestigation({ alert, onClose }) {
                     fontFamily: "'JetBrains Mono', monospace", fontWeight: 600,
                   }}>
                     O-RAN DOMAIN
+                  </span>
+                )}
+                {alert.synthetic && (
+                  <span style={{
+                    fontSize: '0.55rem', padding: '0.05rem 0.3rem',
+                    background: 'rgba(168, 85, 247, 0.1)',
+                    border: '1px solid rgba(168, 85, 247, 0.25)',
+                    borderRadius: '3px', color: 'var(--accent-purple)',
+                    fontFamily: "'JetBrains Mono', monospace", fontWeight: 600,
+                  }}>
+                    SYNTHETIC · {alert.scenario_id || 'UNSPECIFIED'}
                   </span>
                 )}
               </div>
@@ -125,6 +138,19 @@ export default function AlertInvestigation({ alert, onClose }) {
               <Field label="Event Type" value={alert.event_type} mono />
               <Field label="Timestamp" value={new Date(alert.timestamp).toLocaleString()} />
             </div>
+            {(alert.event_id || alert.correlation_id) && (
+              <div style={{ marginTop: '0.75rem' }}>
+                <div className="investigation-label" style={{ marginBottom: '0.4rem' }}>
+                  Evidence Lineage
+                </div>
+                <div className="investigation-grid">
+                  <Field label="Event ID" value={alert.event_id} mono />
+                  <Field label="Correlation ID" value={alert.correlation_id} mono />
+                  <Field label="Caused By" value={alert.causation_id} mono />
+                  <Field label="Schema" value={alert.schema_version || 'legacy'} mono />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ─── O-RAN Context (telecom events only) ─── */}
@@ -178,6 +204,8 @@ export default function AlertInvestigation({ alert, onClose }) {
               <Field label="Threat Score" value={alert.threat_score?.toFixed(4)} />
               <Field label="Failed Auth" value={alert.failed_attempts || 0} />
               <Field label="Domain" value={isTelecom ? 'Telecom' : 'Network'} />
+              <Field label="Model" value={alert.model ? `${alert.model.name} · ${alert.model.version}` : 'Legacy metadata unavailable'} mono />
+              <Field label="Rules" value={alert.rules_version || 'legacy'} mono />
             </div>
             {/* Score visualization */}
             <div style={{ marginTop: '0.75rem' }}>
@@ -199,6 +227,35 @@ export default function AlertInvestigation({ alert, onClose }) {
                 }}></div>
               </div>
             </div>
+            {scoreExplanation && (
+              <div style={{ marginTop: '0.9rem' }}>
+                <div className="investigation-label" style={{ marginBottom: '0.4rem' }}>
+                  Score Waterfall
+                </div>
+                <div style={{
+                  background: 'var(--bg-primary)', border: '1px solid var(--border-color)',
+                  borderRadius: '8px', padding: '0.65rem', display: 'grid', gap: '0.45rem',
+                }}>
+                  <ScoreStep
+                    label="ML anomaly baseline"
+                    value={scoreExplanation.base_score}
+                    detail={alert.model?.score_semantics || 'Bounded anomaly score; not a probability'}
+                  />
+                  {contributions.map((item) => (
+                    <ScoreStep
+                      key={`${item.rule}-${item.reason}`}
+                      label={item.rule}
+                      value={item.contribution}
+                      detail={item.reason}
+                      additive
+                    />
+                  ))}
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.45rem' }}>
+                    <ScoreStep label="Final threat score" value={scoreExplanation.total} total />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ─── MITRE ATT&CK / FiGHT ─── */}
@@ -293,6 +350,30 @@ function Field({ label, value, mono }) {
         fontSize: '0.82rem', color: 'var(--text-primary)', fontWeight: 500,
       }}>
         {value}
+      </span>
+    </div>
+  );
+}
+
+function ScoreStep({ label, value, detail, additive = false, total = false }) {
+  const numericValue = Number(value || 0);
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 0.7fr) 64px 1fr', gap: '0.5rem', alignItems: 'start' }}>
+      <span className="mono" style={{
+        fontSize: '0.68rem', color: total ? 'var(--text-primary)' : 'var(--text-secondary)',
+        fontWeight: total ? 700 : 500, textTransform: 'uppercase',
+      }}>
+        {label}
+      </span>
+      <span className="mono" style={{
+        fontSize: '0.72rem', textAlign: 'right',
+        color: additive ? 'var(--accent-cyan)' : total ? 'var(--status-high)' : 'var(--accent-purple)',
+        fontWeight: 700,
+      }}>
+        {additive ? '+' : ''}{numericValue.toFixed(4)}
+      </span>
+      <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+        {detail || ''}
       </span>
     </div>
   );

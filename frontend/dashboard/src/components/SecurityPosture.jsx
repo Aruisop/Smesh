@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Shield, TrendingUp, TrendingDown, AlertTriangle, Lock } from 'lucide-react';
 
 /**

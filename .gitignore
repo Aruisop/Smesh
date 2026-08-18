@@ -6,11 +6,13 @@ __pycache__/
 # Environment variables (contains secrets!)
 .env
 !.env.example
+.token
 
 # Build artifacts
 dist/
 build/
 *.log
+*.exe
 
 # ML model files (large binaries)
 services/anomaly-detector/data/
@@ -26,3 +28,5 @@ Thumbs.db
 
 # Developer notes/guides
 guidelines/
+# Local interview preparation; intentionally never committed.
+docs/next-generation/INTERVIEW_PLAYBOOK.md

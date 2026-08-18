@@ -10,7 +10,10 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o threat-engine .
 
 FROM alpine:3.19
 RUN apk --no-cache add ca-certificates
+RUN addgroup -S sentinel && adduser -S sentinel -G sentinel
 WORKDIR /app
-COPY --from=builder /app/threat-engine .
+COPY --from=builder --chown=sentinel:sentinel /app/threat-engine .
+
+USER sentinel
 
 CMD ["./threat-engine"]
