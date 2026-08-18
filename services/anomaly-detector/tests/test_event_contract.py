@@ -35,7 +35,7 @@ class AnomalyEventContractTests(unittest.TestCase):
         self.assertEqual(result["source_event_id"], source["event_id"])
         self.assertEqual(result["causation_id"], source["event_id"])
         self.assertEqual(result["correlation_id"], source["correlation_id"])
-        self.assertEqual(result["model"]["version"], "legacy-v1")
+        self.assertEqual(result["model"]["version"], "iforest-nsl-kdd-v2")
         self.assertIn("not a probability", result["model"]["score_semantics"])
 
     def test_rejects_unknown_schema(self):

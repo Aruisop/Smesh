@@ -26,6 +26,7 @@ Do not choose a feature only because it looks impressive. Prioritize work that i
 | Implemented, verification incomplete | NG-API-001/002 | Adapter and materialization tests exist; Redis-backed endpoint fixture remains |
 | Partially implemented | NG-UI-004–006/008 | Existing investigation flyout now shows lineage, provenance, and score waterfall; full incident workspace/graph/freshness coverage remains |
 | Implemented | NG-UI-012 | Route/vendor chunks are below the 500 kB threshold in the recorded production build |
+| Implemented, verification incomplete | NG-ML-001/002/004/005/007 | Shared category maps, label-free features, hashes/metadata, consistent score transform, and model card exist; representative telecom evaluation and approval remain |
 | Mitigated, not complete | NG-SEC-001/NG-REP-001 | Credential/binary are untracked and ignored; revoke/history purge, diagnostics, and license remain |
 
 “Implemented, verification incomplete” is deliberately not equivalent to Done.

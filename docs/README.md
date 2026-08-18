@@ -13,6 +13,7 @@ This directory explains SentinelMesh at four levels: what exists, why it exists,
 | Record an architectural decision | [ADR template](adr/0000-template.md) |
 | Understand stream failure and recovery | [Stream recovery runbook](runbooks/stream-recovery.md) |
 | Review the first accepted decision | [Versioned events and atomic delivery](adr/0001-versioned-events-and-atomic-stream-delivery.md) |
+| Review model purpose, evidence, and limits | [Isolation Forest v2 model card](models/isolation-forest-v2.md) |
 
 ## Evidence hierarchy
 

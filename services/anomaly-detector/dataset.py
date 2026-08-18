@@ -6,10 +6,11 @@ cleans and preprocesses it for use with the Isolation Forest model.
 """
 
 import os
+import hashlib
 import urllib.request
 import pandas as pd
 import numpy as np
-from sklearn.preprocessing import LabelEncoder, MinMaxScaler
+from sklearn.preprocessing import MinMaxScaler
 import joblib
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
@@ -42,6 +43,24 @@ SELECTED_FEATURES = [
 
 TRAIN_URL = "https://raw.githubusercontent.com/defcom17/NSL_KDD/master/KDDTrain+.txt"
 TEST_URL = "https://raw.githubusercontent.com/defcom17/NSL_KDD/master/KDDTest+.txt"
+EXPECTED_SHA256 = {
+    "KDDTrain+.txt": "1b86d2f957b33082081bba410fe129b475efebcc13c9014c3f447c8271aadf95",
+    "KDDTest+.txt": "fa46b0935342616aa83b7c2578db355b6a7aaabbc492248172c7a1e8b7ab8f84",
+}
+
+
+def verify_sha256(path, expected_hash):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    actual_hash = digest.hexdigest()
+    if actual_hash != expected_hash:
+        raise RuntimeError(
+            f"dataset checksum mismatch for {os.path.basename(path)}: "
+            f"expected {expected_hash}, got {actual_hash}"
+        )
+    return actual_hash
 
 
 def download_dataset():
@@ -61,10 +80,31 @@ def download_dataset():
         urllib.request.urlretrieve(TEST_URL, test_path)
         print("[Dataset] Test data downloaded.")
 
+    verify_sha256(train_path, EXPECTED_SHA256[os.path.basename(train_path)])
+    verify_sha256(test_path, EXPECTED_SHA256[os.path.basename(test_path)])
+
     return train_path, test_path
 
 
-def load_and_preprocess(filepath):
+def fit_category_maps(df):
+    """Create deterministic training-time codes for NSL-KDD categories."""
+    return {
+        column: {value: index for index, value in enumerate(sorted(df[column].astype(str).unique()))}
+        for column in ("protocol_type", "service", "flag")
+    }
+
+
+def apply_category_maps(df, category_maps):
+    """Apply training maps; unseen values are represented explicitly as -1."""
+    encoded = df.copy()
+    for column, mapping in category_maps.items():
+        encoded[f"{column}_encoded"] = (
+            encoded[column].astype(str).map(mapping).fillna(-1).astype(int)
+        )
+    return encoded
+
+
+def load_and_preprocess(filepath, category_maps=None):
     """Load and preprocess NSL-KDD data."""
     df = pd.read_csv(filepath, names=NSL_KDD_COLUMNS, header=None)
 
@@ -74,12 +114,10 @@ def load_and_preprocess(filepath):
     # Create binary label: 0 = normal, 1 = attack
     df["is_attack"] = (df["label"] != "normal").astype(int)
 
-    # Encode categorical features
-    label_encoders = {}
-    for col in ["protocol_type", "service", "flag"]:
-        le = LabelEncoder()
-        df[f"{col}_encoded"] = le.fit_transform(df[col])
-        label_encoders[col] = le
+    # Fit only on training data, then reuse the exact maps for validation/live data.
+    if category_maps is None:
+        category_maps = fit_category_maps(df)
+    df = apply_category_maps(df, category_maps)
 
     # Drop original categorical and label columns
     df = df.drop(columns=["protocol_type", "service", "flag", "label"])
@@ -88,7 +126,7 @@ def load_and_preprocess(filepath):
     df = df.replace([np.inf, -np.inf], np.nan)
     df = df.fillna(0)
 
-    return df, label_encoders
+    return df, category_maps
 
 
 def preprocess_and_scale(train_path, test_path):
@@ -96,10 +134,10 @@ def preprocess_and_scale(train_path, test_path):
     os.makedirs(MODEL_DIR, exist_ok=True)
 
     print("[Preprocessing] Loading training data...")
-    train_df, label_encoders = load_and_preprocess(train_path)
+    train_df, category_maps = load_and_preprocess(train_path)
 
     print("[Preprocessing] Loading test data...")
-    test_df, _ = load_and_preprocess(test_path)
+    test_df, _ = load_and_preprocess(test_path, category_maps)
 
     # Select features
     feature_cols = [c for c in SELECTED_FEATURES if c in train_df.columns]
@@ -114,9 +152,9 @@ def preprocess_and_scale(train_path, test_path):
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
 
-    # Save scaler and encoders
+    # Save every transform required to reproduce live inference.
     joblib.dump(scaler, os.path.join(MODEL_DIR, "scaler.joblib"))
-    joblib.dump(label_encoders, os.path.join(MODEL_DIR, "label_encoders.joblib"))
+    joblib.dump(category_maps, os.path.join(MODEL_DIR, "categorical_maps.joblib"))
     joblib.dump(feature_cols, os.path.join(MODEL_DIR, "feature_cols.joblib"))
 
     print(f"[Preprocessing] Training samples: {len(X_train_scaled)} | Test samples: {len(X_test_scaled)}")

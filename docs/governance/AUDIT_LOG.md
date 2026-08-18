@@ -76,9 +76,9 @@ The absence of a test failure is not evidence that runtime behavior is correct w
 | AUD-011 | High | Idempotency | Derived writes and counters are separate and not idempotent | Threat-engine Redis operations | NG-EVT-006/007 | In progress — event-keyed dedupe and atomic Lua materialization implemented |
 | AUD-012 | High | Scaling | Static consumer names and process-local alert counter are not replica-safe | Detector/engine constants and K8s replicas | NG-EVT-003/006 | In progress — process-unique consumers and deterministic alert IDs implemented |
 | AUD-013 | High | Live delivery | Pub/Sub plus cardinality/ZSET polling can duplicate, replay wrong, skip, or stop emitting alerts | Gateway subscription and 2-second poll | NG-EVT-009 | In progress — event-ID dedupe and chronological polling fallback implemented |
-| AUD-014 | High | ML validity | Live categorical codes are not guaranteed to match fitted encoders; test encoders are fitted independently | Dataset preprocessing and feature mapping | NG-ML-001 | Open |
-| AUD-015 | High | ML validity | `event_type` influences model feature values, leaking simulation label knowledge | Feature mapping | NG-ML-002 | Open |
-| AUD-016 | Medium | ML governance | Live anomaly score and evaluation score use inconsistent normalization; score is not calibrated probability | Model evaluation and inference | NG-ML-004/007 | Open |
+| AUD-014 | High | ML validity | Live categorical codes are not guaranteed to match fitted encoders; test encoders are fitted independently | Dataset preprocessing and feature mapping | NG-ML-001 | Mitigated — one deterministic training map drives test/live values; unknown is `-1` |
+| AUD-015 | High | ML validity | `event_type` influences model feature values, leaking simulation label knowledge | Feature mapping | NG-ML-002 | Mitigated — regression test proves relabeling an otherwise identical event does not change features |
+| AUD-016 | Medium | ML governance | Live anomaly score and evaluation score use inconsistent normalization; score is not calibrated probability | Model evaluation and inference | NG-ML-004/007 | Mitigated — one stored decision-margin transform is used and UI metadata states it is not probability |
 | AUD-017 | Medium | ML domain | NSL-KDD does not natively validate modern O-RAN/SCTP/NAS/RRC behavior | Dataset/model scope | NG-ML-008 | Open |
 | AUD-018 | High | API correctness | `zRange` is called with ignored `WITHSCORES`; attacker list expects score objects | `/api/attackers`, installed node-redis API | NG-API-001 | Mitigated — `zRangeWithScores` adapter and regression test added |
 | AUD-019 | Medium | API/UI contract | Recent traffic omits destination port required by protocol analysis | Go traffic materialization and ProtocolBreakdown | NG-API-002 | In progress — next-generation traffic materialization now includes source/destination ports |
@@ -91,7 +91,7 @@ The absence of a test failure is not evidence that runtime behavior is correct w
 | AUD-026 | Medium | Frontend configuration | Code uses `VITE_API_URL`; deployment guide names an unused variable and default URL bypasses local proxy | AuthContext, guide, Vite config | NG-CFG-001 | Open |
 | AUD-027 | Medium | CI quality | CI builds images but does not run substantive Python, Node, React, contract, recovery, or security tests | GitHub Actions workflow | NG-QA-001–008 | In progress — contract, Python, Go, gateway, lint, and frontend build gates added |
 | AUD-028 | Medium | Kubernetes | Referenced ConfigMap/Secret are undefined; persistence, probes, resources, policies and TLS absent | Kubernetes manifest | NG-DEP-002/004 | Open |
-| AUD-029 | Medium | Image reproducibility | Node images use `npm install`; Python uses minimum ranges; model data is downloaded without checksum | Dockerfiles and requirements | NG-QA-008 | Open |
+| AUD-029 | Medium | Image reproducibility | Node images use `npm install`; Python uses minimum ranges; model data is downloaded without checksum | Dockerfiles and requirements | NG-QA-008 | Mitigated — npm uses lockfile install, direct Python dependencies are pinned, and NSL-KDD hashes are verified; full hash lock/SBOM remains |
 | AUD-030 | Medium | Model artifact | Production volume can mask build-time model and trigger runtime retraining | Production Compose and model loader | NG-QA-008/NG-ML-004 | Open |
 | AUD-031 | Medium | Observability | Metrics endpoint exists, but no deployed Prometheus/Grafana, traces, SLOs, or worker health checks | Gateway metrics and infra | NG-OPS-001–004 | Open |
 | AUD-032 | Medium | Testing | Go compiles with no tests; frontend lint is broken; no substantive test suites found | Verification record | NG-QA-001–006 | Mitigated — 9 Python, 5 Go, and 13 gateway tests pass; frontend lint executes |
@@ -174,6 +174,49 @@ The absence of a test failure is not evidence that runtime behavior is correct w
   revocation/history purge, and production deployment controls remain open.
 - **Local-only artifact:** `docs/next-generation/INTERVIEW_PLAYBOOK.md` is ignored
   by Git and excluded from all commits at the user's instruction.
+
+### AUDIT-ENTRY-2026-08-19-003 — observable-only ML artifact v2
+
+- **Backlog IDs:** NG-ML-001/002/004/005/007, NG-QA-003/008.
+- **Finding IDs:** AUD-014–017, AUD-029/030/032.
+- **Baseline commit:** `4563469`.
+- **Change commit/PR:** Local change set; commit identifier recorded after final validation.
+- **Pre-change behavior:** Training and test categorical encoders were independently
+  fitted, live categories used unrelated hard-coded integers, multiple features
+  directly inspected the simulator's `event_type`, and evaluation/live scores
+  used different normalization formulas. Model/scaler/feature files had no
+  required version manifest or input hashes.
+- **Post-change behavior:** Training creates deterministic category maps and reuses
+  them for test/live inference; unseen categories are `-1`. ML features depend on
+  observable fields only. A saved calibration maps the Isolation Forest decision
+  boundary to `0.5` consistently in evaluation/live inference and is explicitly
+  non-probabilistic. Loading requires a complete versioned artifact set. Metadata
+  records seed, parameters, features, calibration, dataset hashes, and metrics.
+- **Data review:** Downloaded KDDTrain+/KDDTest+ files are ignored and verified
+  against recorded SHA-256 values. The source is a third-party mirror; integrity
+  does not establish provenance or licensing approval. No production data was
+  downloaded or used.
+- **Leakage review:** `event_type` remains available to the deterministic rules
+  stage but is absent from `FEATURE_MAPPING` and categorical inference. A regression
+  test relabels an otherwise identical event and asserts identical vectors.
+- **Commands/tests executed:** Pinned dependencies installed in ignored `.venv`;
+  16 anomaly-detector unit tests; clean `python model.py` training; artifact load
+  and live score smoke test.
+- **Observed training evidence:** 125,973 train rows, 22,544 test rows, 67,343
+  normal fitting rows, 21 features, accuracy `0.8357`, ROC AUC `0.9471`, attack
+  precision `0.9145`, attack recall `0.7849`. A sample observable event loaded the
+  saved artifact and scored `0.1728`, non-anomalous.
+- **Claim boundary:** Metrics apply only to the named NSL-KDD split. They are not
+  evidence of accuracy on modern enterprise, SCTP, 5G, or O-RAN traffic. The score
+  is not an attack probability.
+- **Artifacts:** `iforest-nsl-kdd-v2`, `nsl-kdd-observable-v2`, dataset checksum
+  enforcement, v2 model card, pinned direct dependencies, tests, and CI install.
+- **Rollback:** Restore the prior service image and leave streams intact. The Go
+  consumer accepts both legacy and v1 anomaly messages. Do not combine v1 model
+  files with the v2 scaler/maps/calibration.
+- **Residual risk:** Windowed feature semantics, telecom evaluation, drift,
+  threshold calibration, artifact registry/approval, complete dependency hash
+  locking, and runtime model-volume behavior remain open.
 
 ## Template for future audit entries
 

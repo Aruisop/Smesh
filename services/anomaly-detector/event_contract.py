@@ -8,11 +8,11 @@ import json
 NETWORK_SCHEMA = "sentinel.network-event.v1"
 ANOMALY_SCHEMA = "sentinel.anomaly-result.v1"
 PRODUCER = {"service": "anomaly-detector", "version": "4.0.0"}
-MODEL_METADATA = {
+DEFAULT_MODEL_METADATA = {
     "name": "isolation-forest-nsl-kdd",
-    "version": "legacy-v1",
-    "feature_schema_version": "nsl-kdd-mapped-v1",
-    "score_semantics": "bounded decision-function transform; not a probability",
+    "version": "iforest-nsl-kdd-v2",
+    "feature_schema_version": "nsl-kdd-observable-v2",
+    "score_semantics": "logistic transform of Isolation Forest decision margin; not a probability",
 }
 
 
@@ -53,7 +53,13 @@ def normalize_network_event(payload, stream_message_id):
     return normalized
 
 
-def build_anomaly_result(source_event, anomaly_score, is_anomalous, analyzed_at=None):
+def build_anomaly_result(
+    source_event,
+    anomaly_score,
+    is_anomalous,
+    analyzed_at=None,
+    model_metadata=None,
+):
     """Create a deterministic, traceable anomaly-result event."""
     source_event_id = source_event["event_id"]
     return {
@@ -69,5 +75,5 @@ def build_anomaly_result(source_event, anomaly_score, is_anomalous, analyzed_at=
         "anomaly_score": anomaly_score,
         "is_anomalous": is_anomalous,
         "status": "anomalous" if is_anomalous else "normal",
-        "model": dict(MODEL_METADATA),
+        "model": dict(model_metadata or DEFAULT_MODEL_METADATA),
     }

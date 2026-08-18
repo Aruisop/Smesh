@@ -2,7 +2,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-RUN addgroup --system sentinel && adduser --system --ingroup sentinel sentinel
+RUN addgroup --system sentinel && adduser --system --ingroup sentinel sentinel \
+    && mkdir -p /app/data /app/models \
+    && chown -R sentinel:sentinel /app/data /app/models
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

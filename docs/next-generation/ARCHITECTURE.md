@@ -79,7 +79,7 @@ Why a Stream instead of Pub/Sub: an inference worker may be slow or restart; a s
 
 The anomaly detector converts event fields into a 21-value array expected by a model trained from NSL-KDD features. `MinMaxScaler` transforms the values, and Isolation Forest produces a decision score and anomaly label.
 
-Why anomaly detection: known signatures are insufficient for previously unseen behavior. The limitation is equally important: unusual does not necessarily mean malicious, and the current synthetic feature mapping uses some event-label knowledge.
+Why anomaly detection: known signatures are insufficient for previously unseen behavior. The limitation is equally important: unusual does not necessarily mean malicious. The baseline mapper used scenario-label knowledge; `nsl-kdd-observable-v2` removes `event_type` from ML inputs, reuses training-time category maps, and labels unknown categories explicitly. Single-event approximations and NSL-KDD domain shift remain.
 
 ### 4. Publish the enriched observation to `anomaly_results`
 

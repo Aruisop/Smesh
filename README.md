@@ -51,6 +51,7 @@ The `next-generation-smesh` branch separates the current implementation from pro
 - [Prioritized feature and UI backlog](docs/next-generation/FEATURE_BACKLOG.md)
 - [Living audit log](docs/governance/AUDIT_LOG.md)
 - [Stream recovery runbook](docs/runbooks/stream-recovery.md)
+- [Isolation Forest v2 model card](docs/models/isolation-forest-v2.md)
 
 Unless a document explicitly says **Implemented**, treat it as a proposal rather than a current capability.
 

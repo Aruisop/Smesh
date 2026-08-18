@@ -53,10 +53,15 @@ not yet release-complete:
 - Phase 5 has begun: the existing investigation flyout shows event lineage,
   simulation provenance, model/rule versions, and exact score contributions.
   The full routed incident workbench remains planned.
+- Phase 3 has begun: the v2 artifact uses training-time categorical maps for live
+  inference, removes `event_type` leakage, verifies dataset hashes, records model
+  metadata/evaluation, and uses one decision-margin transform in evaluation and
+  inference. Window features, drift, telecom evaluation, and approval remain.
 
 See [ADR-0001](../adr/0001-versioned-events-and-atomic-stream-delivery.md),
 the [stream recovery runbook](../runbooks/stream-recovery.md), and the
 [audit entry](../governance/AUDIT_LOG.md#audit-entry-2026-08-19-002--secure-traceable-incident-slice).
+Model evidence is in the [Isolation Forest v2 model card](../models/isolation-forest-v2.md).
 
 ## Baseline truth
 
