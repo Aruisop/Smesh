@@ -3,7 +3,7 @@
 - **Branch:** `next-generation-smesh`
 - **Baseline:** `origin/main` at `914c836`
 - **Baseline date:** 2026-08-18
-- **Program status:** In progress; first vertical slice committed locally as `35d2dd0`
+- **Program status:** In progress; incident slice `35d2dd0`, ML v2 `7451753` (local, not pushed)
 - **Primary objective:** Turn a compelling prototype into a trustworthy, explainable, testable security analytics platform and a project the author can defend technically in an interview.
 
 ## North-star outcome

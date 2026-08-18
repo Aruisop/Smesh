@@ -94,7 +94,7 @@ The absence of a test failure is not evidence that runtime behavior is correct w
 | AUD-029 | Medium | Image reproducibility | Node images use `npm install`; Python uses minimum ranges; model data is downloaded without checksum | Dockerfiles and requirements | NG-QA-008 | Mitigated — npm uses lockfile install, direct Python dependencies are pinned, and NSL-KDD hashes are verified; full hash lock/SBOM remains |
 | AUD-030 | Medium | Model artifact | Production volume can mask build-time model and trigger runtime retraining | Production Compose and model loader | NG-QA-008/NG-ML-004 | Open |
 | AUD-031 | Medium | Observability | Metrics endpoint exists, but no deployed Prometheus/Grafana, traces, SLOs, or worker health checks | Gateway metrics and infra | NG-OPS-001–004 | Open |
-| AUD-032 | Medium | Testing | Go compiles with no tests; frontend lint is broken; no substantive test suites found | Verification record | NG-QA-001–006 | Mitigated — 9 Python, 5 Go, and 13 gateway tests pass; frontend lint executes |
+| AUD-032 | Medium | Testing | Go compiles with no tests; frontend lint is broken; no substantive test suites found | Verification record | NG-QA-001–006 | Mitigated — 18 Python, 5 Go, and 13 gateway tests pass; frontend lint executes |
 | AUD-033 | Low | Repository hygiene | Tracked executable, diagnostic text outputs, failed API response JSON, unused assets and no referenced license file | Git tree | NG-REP-001 | Mitigated — executable untracked/ignored; remaining diagnostics and licensing work stays open |
 | AUD-034 | Low | Documentation | README ports/routes, service descriptions, feature counts, cluster wording and maturity claims drift from code | README and deployment guide | Phase 0 documentation pass | Mitigated — baseline claims corrected and capability labels introduced |
 | AUD-035 | Low | Performance | Frontend main bundle exceeds Vite’s warning threshold | Production build output | NG-UI-012 | Mitigated — route/vendor chunks now keep every emitted JS chunk below 500 kB |
@@ -180,7 +180,7 @@ The absence of a test failure is not evidence that runtime behavior is correct w
 - **Backlog IDs:** NG-ML-001/002/004/005/007, NG-QA-003/008.
 - **Finding IDs:** AUD-014–017, AUD-029/030/032.
 - **Baseline commit:** `4563469`.
-- **Change commit/PR:** Local change set; commit identifier recorded after final validation.
+- **Change commit/PR:** `7451753` (`feat(ml): version leakage-free model artifacts`); not pushed.
 - **Pre-change behavior:** Training and test categorical encoders were independently
   fitted, live categories used unrelated hard-coded integers, multiple features
   directly inspected the simulator's `event_type`, and evaluation/live scores
