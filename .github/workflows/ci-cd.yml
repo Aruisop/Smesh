@@ -2,7 +2,7 @@ name: SentinelMesh CI/CD Pipeline
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "next-generation-smesh" ]
   pull_request:
     branches: [ "main" ]
 
@@ -10,6 +10,23 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  validate-contracts:
+    name: Validate Event Contracts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate versioned JSON Schemas
+        run: python scripts/validate_contracts.py
+
   # ─────────────────────────────────────────────────────────
   # CONTINUOUS INTEGRATION (CI)
   # ─────────────────────────────────────────────────────────
@@ -33,12 +50,40 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.21'
+
+      - name: Set up Python (for Python services)
+        if: matrix.service == 'log-generator' || matrix.service == 'anomaly-detector'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js (for API gateway)
+        if: matrix.service == 'api-gateway'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: services/api-gateway/package-lock.json
           
-      - name: Build Threat Engine binary
+      - name: Test Threat Engine
         if: matrix.service == 'threat-engine'
         run: |
           cd services/threat-engine
-          go build -v ./...
+          go test ./...
+
+      - name: Test Python service
+        if: matrix.service == 'log-generator' || matrix.service == 'anomaly-detector'
+        run: |
+          cd services/${{ matrix.service }}
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m unittest discover -s tests -v
+
+      - name: Test API gateway
+        if: matrix.service == 'api-gateway'
+        run: |
+          cd services/api-gateway
+          npm ci
+          npm test -- --runInBand
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -80,6 +125,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/dashboard/package-lock.json
+
+      - name: Lint and build dashboard
+        run: |
+          cd frontend/dashboard
+          npm ci
+          npm run lint -- --max-warnings 5
+          npm run build
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

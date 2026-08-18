@@ -29,6 +29,12 @@ const rateLimit = require("express-rate-limit");
 const { Server: SocketServer } = require("socket.io");
 const { createClient } = require("redis");
 const pino = require("pino");
+const {
+  createEventDeduplicator,
+  readAlerts,
+  readTopAttackers,
+} = require("./lib/alerts");
+const { sessionCookieOptions, socketSessionToken } = require("./lib/auth");
 
 // ──────────────────────── Logger ────────────────────────
 const logger = pino({
@@ -45,13 +51,21 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 const REDIS_HOST = process.env.REDIS_HOST || "localhost";
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
-const JWT_SECRET = process.env.JWT_SECRET || "sentinelmesh_jwt_secret_dev";
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV !== "production"
+  ? "sentinelmesh-local-development-only"
+  : "");
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "24h";
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 const GITHUB_CLIENT_ID = process.env.GITHUB_CLIENT_ID || "";
 const GITHUB_CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET || "";
 const GITHUB_CALLBACK_URL =
   process.env.GITHUB_CALLBACK_URL || "http://localhost:3000/api/auth/github/callback";
+const ENABLE_DEMO_AUTH = process.env.ENABLE_DEMO_AUTH === "true" || process.env.NODE_ENV !== "production";
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+
+if (!JWT_SECRET) {
+  throw new Error("JWT_SECRET is required when NODE_ENV=production");
+}
 
 // ──────────────────────── Middleware ────────────────────────
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -120,7 +134,7 @@ const io = new SocketServer(server, {
 
 // Socket.IO authentication middleware
 io.use((socket, next) => {
-  const token = socket.handshake.auth?.token || socket.handshake.query?.token;
+  const token = socketSessionToken(socket);
   if (!token) {
     return next(new Error("Authentication required"));
   }
@@ -151,14 +165,23 @@ setInterval(() => {
 // ──────────────────────── Redis ────────────────────────
 let redisClient;
 let redisSub; // Subscribe client for Pub/Sub
+const isNewRealtimeThreat = createEventDeduplicator();
+
+function emitThreat(event) {
+  if (!isNewRealtimeThreat(event)) return false;
+  const mitre = MITRE_ATTACK[event.event_type] || MITRE_ATTACK.normal;
+  io.emit("threat:new", { ...event, mitre });
+  return true;
+}
 
 async function connectRedis() {
-  // 1. Build the Auth URL
-  const redisUrl = `redis://default:${process.env.REDIS_PASSWORD}@${REDIS_HOST}:${REDIS_PORT}`;
-  
-  // 2. Initialize clients with the Auth URL
-  redisClient = createClient({ url: redisUrl });
-  redisSub = createClient({ url: redisUrl });
+  const redisOptions = {
+    socket: { host: REDIS_HOST, port: Number(REDIS_PORT) },
+    username: process.env.REDIS_USERNAME || "default",
+    password: process.env.REDIS_PASSWORD || undefined,
+  };
+  redisClient = createClient(redisOptions);
+  redisSub = createClient(redisOptions);
 
   redisClient.on("error", (err) => logger.error({ err: err.message }, "Redis error"));
   redisClient.on("connect", () => logger.info("Connected to Redis (main)"));
@@ -174,7 +197,7 @@ async function connectRedis() {
       await redisSub.subscribe("sentinel:events", (message) => {
         try {
           const event = JSON.parse(message);
-          io.emit("threat:new", event);
+          emitThreat(event);
         } catch {}
       });
 
@@ -400,12 +423,10 @@ app.get("/api/auth/github/callback", async (req, res) => {
 
     const token = jwt.sign(jwtPayload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 
-    res.cookie("sentinel_token", token, {
-      httpOnly: false, secure: true, maxAge: 24 * 60 * 60 * 1000, sameSite: "none", path: "/",
-    });
+    res.cookie("sentinel_token", token, sessionCookieOptions(IS_PRODUCTION));
 
     logger.info({ user: ghUser.login }, "OAuth authentication successful");
-    res.redirect(`${FRONTEND_URL}/auth/callback?token=${token}`);
+    res.redirect(`${FRONTEND_URL}/auth/callback`);
   } catch (err) {
     logger.error({ err: err.message }, "OAuth error");
     res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);
@@ -413,6 +434,9 @@ app.get("/api/auth/github/callback", async (req, res) => {
 });
 
 app.post("/api/auth/demo", (req, res) => {
+  if (!ENABLE_DEMO_AUTH) {
+    return res.status(404).json({ error: "Demo authentication is disabled" });
+  }
   const jwtPayload = {
     id: 1,
     login: "demo_analyst",
@@ -423,10 +447,8 @@ app.post("/api/auth/demo", (req, res) => {
   };
 
   const token = jwt.sign(jwtPayload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
-  res.cookie("sentinel_token", token, {
-    httpOnly: false, secure: true, maxAge: 24 * 60 * 60 * 1000, sameSite: "none", path: "/",
-  });
-  res.json({ token, user: jwtPayload });
+  res.cookie("sentinel_token", token, sessionCookieOptions(IS_PRODUCTION));
+  res.json({ user: jwtPayload });
 });
 
 app.get("/api/auth/me", authenticateToken, (req, res) => {
@@ -434,7 +456,8 @@ app.get("/api/auth/me", authenticateToken, (req, res) => {
 });
 
 app.post("/api/auth/logout", (req, res) => {
-  res.clearCookie("sentinel_token", { path: "/" });
+  const { maxAge: _maxAge, ...clearOptions } = sessionCookieOptions(IS_PRODUCTION);
+  res.clearCookie("sentinel_token", clearOptions);
   res.json({ message: "Logged out" });
 });
 
@@ -442,11 +465,14 @@ app.post("/api/auth/logout", (req, res) => {
 
 app.get("/api/alerts", authenticateToken, async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit) || 50, 200);
-    const offset = parseInt(req.query.offset) || 0;
+    const requestedLimit = req.query.limit;
+    const requestedOffset = req.query.offset;
     const severity = req.query.severity;
 
-    const rawAlerts = await redisClient.zRange("alerts_by_score", offset, offset + limit - 1, { REV: true });
+    const { rawAlerts, total, limit, offset, ordering } = await readAlerts(redisClient, {
+      limit: requestedLimit,
+      offset: requestedOffset,
+    });
 
     let alerts = rawAlerts.map((raw) => {
       try {
@@ -461,8 +487,7 @@ app.get("/api/alerts", authenticateToken, async (req, res) => {
       alerts = alerts.filter((a) => a.severity === severity.toUpperCase());
     }
 
-    const total = await redisClient.zCard("alerts_by_score");
-    res.json({ alerts, total, limit, offset });
+    res.json({ alerts, total, limit, offset, ordering });
   } catch (err) {
     logger.error({ err: err.message }, "/alerts error");
     res.json({ alerts: [], total: 0, limit: 50, offset: 0 });
@@ -517,16 +542,7 @@ app.get("/api/anomalies", authenticateToken, async (req, res) => {
 
 app.get("/api/attackers", authenticateToken, async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit) || 10, 50);
-    const rawAttackers = await redisClient.zRange("attacker_ips", 0, limit - 1, { REV: true, WITHSCORES: true });
-    const attackers = [];
-    if (Array.isArray(rawAttackers)) {
-      for (const item of rawAttackers) {
-        if (item && item.value) {
-          attackers.push({ ip: item.value, threat_score: Math.round(item.score * 100) / 100 });
-        }
-      }
-    }
+    const attackers = await readTopAttackers(redisClient, req.query.limit);
     res.json({ attackers });
   } catch (err) {
     logger.error({ err: err.message }, "/attackers error");
@@ -863,28 +879,19 @@ async function start() {
     } catch {}
   }, 3000);
 
-  // Push latest alerts via Socket.IO
-  let lastAlertCount = 0;
+  // Polling is a fallback for Pub/Sub loss. Event IDs suppress duplicate delivery.
   setInterval(async () => {
     try {
-      const total = await redisClient.zCard("alerts_by_score");
-      if (total > lastAlertCount) {
-        const newAlerts = await redisClient.zRange("alerts_by_score", 0, Math.min(total - lastAlertCount - 1, 4), { REV: true });
-        newAlerts.forEach((raw) => {
-          try {
-            const alert = JSON.parse(raw);
-            const mitre = MITRE_ATTACK[alert.event_type] || MITRE_ATTACK.normal;
-            io.emit("threat:new", { ...alert, mitre });
-          } catch {}
-        });
-        lastAlertCount = total;
-      }
+      const { rawAlerts } = await readAlerts(redisClient, { offset: 0, limit: 10 });
+      rawAlerts.reverse().forEach((raw) => {
+        try { emitThreat(JSON.parse(raw)); } catch {}
+      });
     } catch {}
   }, 2000);
 
   server.listen(PORT,'0.0.0.0',() => {
     logger.info("═══════════════════════════════════════════════════");
-    logger.info(`  SentinelMesh API Gateway v3.0.0 — Port ${PORT}`);
+    logger.info(`  SentinelMesh API Gateway v4.0.0 — Port ${PORT}`);
     logger.info(`  WebSocket: ws://localhost:${PORT}`);
     logger.info(`  OAuth: ${GITHUB_CLIENT_ID ? "CONFIGURED" : "NOT SET (demo only)"}`);
     logger.info(`  O-RAN: Telemetry + A1 Policy Audit enabled`);

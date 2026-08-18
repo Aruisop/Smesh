@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sentinelmesh.dev/contracts/threat-alert.v1.schema.json",
+  "title": "Sentinel Mesh Threat Alert v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "event_id",
+    "source_event_id",
+    "correlation_id",
+    "causation_id",
+    "timestamp",
+    "created_at",
+    "src_ip",
+    "dst_ip",
+    "event_type",
+    "anomaly_score",
+    "threat_score",
+    "severity",
+    "alert_type",
+    "domain",
+    "score_explanation",
+    "rules_version"
+  ],
+  "properties": {
+    "schema_version": { "const": "sentinel.threat-alert.v1" },
+    "id": { "type": "string", "minLength": 8 },
+    "event_id": { "type": "string", "minLength": 8 },
+    "source_event_id": { "type": "string", "minLength": 8 },
+    "correlation_id": { "type": "string", "minLength": 8 },
+    "causation_id": { "type": "string", "minLength": 8 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "synthetic": { "type": "boolean" },
+    "scenario_id": { "type": ["string", "null"] },
+    "src_ip": { "type": "string" },
+    "dst_ip": { "type": "string" },
+    "protocol": { "type": "string" },
+    "dst_port": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "event_type": { "type": "string" },
+    "anomaly_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "threat_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "severity": { "enum": ["HIGH", "MEDIUM", "SUSPICIOUS"] },
+    "domain": { "enum": ["network", "telecom"] },
+    "score_explanation": {
+      "type": "object",
+      "required": ["base_score", "contributions", "total"],
+      "properties": {
+        "base_score": { "type": "number" },
+        "contributions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rule", "contribution", "reason"],
+            "properties": {
+              "rule": { "type": "string" },
+              "contribution": { "type": "number" },
+              "reason": { "type": "string" }
+            }
+          }
+        },
+        "total": { "type": "number" }
+      }
+    },
+    "rules_version": { "type": "string" }
+  },
+  "additionalProperties": true
+}

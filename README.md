@@ -11,7 +11,6 @@
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker)](https://docs.docker.com/compose/)
 [![Redis Streams](https://img.shields.io/badge/Redis-Streams-DC382D?style=flat-square&logo=redis)](https://redis.io/)
 [![Socket.IO](https://img.shields.io/badge/Socket.IO-4.x-010101?style=flat-square&logo=socket.io)](https://socket.io/)
-[![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 </div>
 
@@ -42,13 +41,27 @@
 
 SentinelMesh is a polyglot microservices platform that performs **real-time network intrusion detection** and **O-RAN (Open RAN) security assurance**. It combines ML-based anomaly detection (Isolation Forest), a Go threat scoring engine, and a React SOC dashboard with real-time WebSocket updates.
 
-### What Makes This Enterprise-Grade
+### Next-generation engineering program
+
+The `next-generation-smesh` branch separates the current implementation from proposed work and adds an evidence-based development and audit plan:
+
+- [Documentation map](docs/README.md)
+- [Audited modernization roadmap](docs/next-generation/ROADMAP.md)
+- [Current and target architecture](docs/next-generation/ARCHITECTURE.md)
+- [Prioritized feature and UI backlog](docs/next-generation/FEATURE_BACKLOG.md)
+- [Living audit log](docs/governance/AUDIT_LOG.md)
+- [Stream recovery runbook](docs/runbooks/stream-recovery.md)
+- [Isolation Forest v2 model card](docs/models/isolation-forest-v2.md)
+
+Unless a document explicitly says **Implemented**, treat it as a proposal rather than a current capability.
+
+### Production-oriented capabilities in the current prototype
 
 | Feature | Implementation |
 |---------|---------------|
-| **MITRE ATT&CK + FiGHT** | 11 threat classifications (5 network + 5 telecom + normal) mapped to MITRE techniques |
+| **MITRE ATT&CK + FiGHT** | 10 code-defined classifications (4 network + 5 telecom + normal) mapped to threat techniques |
 | **O-RAN Security** | A1 policy audit engine, O1 PM telemetry, RAN cell health monitoring |
-| **Zero-Trust Policy Audit** | Validates A1 policies against O-RAN TS 803, 3GPP TS 33.501, NIST SP 800-187 |
+| **A1 Policy Audit Prototype** | Simulates deterministic checks that reference O-RAN TS 803, 3GPP TS 33.501, and NIST SP 800-187 |
 | **Real-time Streaming** | Socket.IO bidirectional events + Redis Streams message bus |
 | **ML Pipeline** | Isolation Forest anomaly detection with feature engineering |
 | **Security Posture** | Aggregated risk score across 6 compliance areas |
@@ -81,7 +94,7 @@ graph TD
     end
 
     subgraph "State & Messaging"
-        R[(Redis Cluster<br/>Streams, Pub/Sub, Hash)]:::data
+        R[(Redis Instance<br/>Streams, Pub/Sub, Hash)]:::data
     end
 
     User <-->|HTTPS / WebSockets| UI
@@ -214,7 +227,7 @@ flowchart TD
 - **Animated stat counters** with delta trend indicators
 - **Severity donut chart** (pure SVG, no chart library)
 - **Threat heatmap** (hour × day matrix)
-- **System health monitor** showing all 6 microservices
+- **System health panel** for API, Redis, and WebSocket state; worker state is currently simulated
 - **Investigation panel** with O-RAN context and MITRE chain visualization
 - **Sidebar navigation** with Overview and O-RAN dedicated views
 
@@ -284,9 +297,9 @@ cd frontend/dashboard && npm install && npm run dev
 
 ### Access
 - **Dashboard**: http://localhost:5173
-- **API Gateway**: http://localhost:3001
-- **Health Check**: http://localhost:3001/api/health
-- **Metrics**: http://localhost:3001/api/metrics
+- **API Gateway**: http://localhost:3000
+- **Health Check**: http://localhost:3000/api/health
+- **Metrics**: http://localhost:3000/api/metrics
 
 ---
 
@@ -306,7 +319,7 @@ sentinelmesh/
 ├── frontend/
 │   └── dashboard/             # React 18 — SOC Dashboard
 │       └── src/
-│           ├── components/    # 14 visualization components
+│           ├── components/    # 15 visualization and investigation components
 │           ├── pages/         # Dashboard, Login, AuthCallback
 │           └── context/       # AuthContext with Socket.IO
 ├── infra/
@@ -322,10 +335,11 @@ sentinelmesh/
 ### Authentication
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/auth/github` | Initiate GitHub OAuth flow |
-| GET | `/auth/github/callback` | OAuth callback handler |
-| POST | `/auth/demo` | Demo login (no OAuth needed) |
-| GET | `/auth/verify` | Verify JWT token |
+| GET | `/api/auth/github` | Initiate GitHub OAuth flow |
+| GET | `/api/auth/github/callback` | OAuth callback handler |
+| POST | `/api/auth/demo` | Demo login (must be disabled before production) |
+| GET | `/api/auth/me` | Verify JWT and return the authenticated user |
+| POST | `/api/auth/logout` | Clear the browser session cookie |
 
 ### Security Data
 | Method | Endpoint | Description |
@@ -400,10 +414,10 @@ sentinelmesh/
 
 ### Run Tests
 ```bash
-# Backend tests (when available)
-cd services/anomaly-detector && pytest tests/
+# Go compilation check (the current repository has no Go test files)
+cd services/threat-engine && go test ./...
 
-# Frontend lint
+# Frontend lint (known baseline issue: ESLint 8 package with an ESLint 9-style config)
 cd frontend/dashboard && npm run lint
 ```
 
@@ -411,10 +425,10 @@ cd frontend/dashboard && npm run lint
 ```env
 REDIS_HOST=localhost
 REDIS_PORT=6379
-JWT_SECRET=your-secret-key
-GITHUB_CLIENT_ID=your-github-client-id
-GITHUB_CLIENT_SECRET=your-github-client-secret
-GITHUB_CALLBACK_URL=http://localhost:3001/auth/github/callback
+JWT_SECRET=<REPLACE_WITH_A_RANDOM_SECRET>
+GITHUB_CLIENT_ID=<REPLACE_WITH_GITHUB_CLIENT_ID>
+GITHUB_CLIENT_SECRET=<REPLACE_WITH_GITHUB_CLIENT_SECRET>
+GITHUB_CALLBACK_URL=http://localhost:3000/api/auth/github/callback
 FRONTEND_URL=http://localhost:5173
 ```
 
@@ -422,7 +436,7 @@ FRONTEND_URL=http://localhost:5173
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
+The repository currently declares MIT intent in its badge but does not contain the referenced `LICENSE` file. Add an approved license file before distribution.
 
 ---
 

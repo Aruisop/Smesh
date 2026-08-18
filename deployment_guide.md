@@ -1,9 +1,9 @@
 # SentinelMesh Deployment Guide (Vercel + Railway)
 
-This guide explains how to deploy the SentinelMesh project using a combination of **Vercel** (for the frontend dashboard) and **Railway** (for the backend microservices and Redis database). This setup avoids Render's strict free-tier limits on the number of concurrent services, allowing your entire architecture to run seamlessly.
+This guide explains how to deploy the current SentinelMesh prototype using **Vercel** for the dashboard and **Railway** for the backend services and Redis. Review the [next-generation audit](docs/governance/AUDIT_LOG.md) before treating this as a production deployment.
 
 ## 📌 Architecture Overview
-- **Railway**: Hosts a complete "Project Environment" containing your Managed Redis database, your Node.js API Gateway, and your 3 Python workers (`anomaly-detector`, `threat-engine`, `log-generator`).
+- **Railway**: Hosts a managed Redis database, the Node.js API Gateway, two Python services (`anomaly-detector`, `log-generator`), and the Go `threat-engine`.
 - **Vercel**: Hosts the React/Vite dashboard (Frontend).
 
 ---
@@ -19,7 +19,7 @@ Railway allows you to group multiple services inside a single "Project", meaning
 ---
 
 ## Step 2: Deploy Backend Microservices (Workers) on Railway
-You have three Python worker processes that continuously analyze logs and hunt for threats. They will be deployed alongside Redis in your workspace.
+You have three background services: two Python services and one Go threat engine. They are deployed alongside Redis in the Railway project.
 
 For **each** of the 3 services (`anomaly-detector`, `threat-engine`, `log-generator`), follow these steps precisely:
 
@@ -32,6 +32,7 @@ For **each** of the 3 services (`anomaly-detector`, `threat-engine`, `log-genera
 6. Go to the **Variables** tab for the service, and add:
    - `REDIS_HOST`: Use the Reference Variable provided by typing `${{` and selecting your Redis host (or type it manually from Step 1).
    - `REDIS_PORT`: `6379`
+   - `REDIS_PASSWORD`: Use a Railway reference to the managed Redis password.
    - *(For `log-generator` only)* add `LOG_INTERVAL`: `0.5`
 7. Railway will automatically redeploy the service using the correct root directory Dockerfile.
 
@@ -49,6 +50,7 @@ Your `api-gateway` acts as the bridge between your Vercel frontend and your inte
 |-------------------------|-------------|
 | `REDIS_HOST`            | `${{Redis.REDIS_HOST}}` (Use Railway's reference variable feature) |
 | `REDIS_PORT`            | `6379` |
+| `REDIS_PASSWORD`        | Use a Railway reference to the managed Redis password |
 | `GITHUB_CLIENT_ID`      | From GitHub Developer Settings -> OAuth Apps |
 | `GITHUB_CLIENT_SECRET`  | From GitHub Developer Settings -> OAuth Apps |
 | `GITHUB_CALLBACK_URL`   | Your new Railway domain. Example: `https://api-gateway-production.up.railway.app/api/auth/github/callback` |
@@ -67,9 +69,11 @@ Vercel is optimized for React static sites and handles global edge caching effor
 2. Import the `Sentinel-Mesh` GitHub repository.
 3. **Important:** Edit the **Root Directory** and select `frontend/dashboard`.
 4. Vercel will automatically detect `Vite`/`React`.
-5. Open the **Environment Variables** dropdown and add your Backend API URL:
-   - **Name:** `VITE_API_BASE_URL` (or your exact `.env` key identifier)
-   - **Value:** Your live Railway API Gateway URL (e.g., `https://api-gateway-production.up.railway.app`)
+5. Open the **Environment Variables** dropdown and add both URLs expected by `AuthContext.jsx`:
+   - **Name:** `VITE_API_URL`
+   - **Value:** Your Railway gateway plus `/api` (for example, `https://api-gateway-production.up.railway.app/api`)
+   - **Name:** `VITE_WS_URL`
+   - **Value:** Your Railway gateway origin without `/api` (for example, `https://api-gateway-production.up.railway.app`)
 6. Click **Deploy**. Vercel will build the frontend and give you a public URL (e.g., `https://sentinel-dashboard.vercel.app`).
 
 ---

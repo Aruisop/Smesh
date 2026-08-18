@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,20 +15,29 @@ import (
 
 // AnomalyResult represents a scored log from the anomaly detector
 type AnomalyResult struct {
-	Timestamp    string  `json:"timestamp"`
-	SrcIP        string  `json:"src_ip"`
-	DstIP        string  `json:"dst_ip"`
-	Protocol     string  `json:"protocol"`
-	PacketSize   int     `json:"packet_size"`
-	SrcPort      int     `json:"src_port"`
-	DstPort      int     `json:"dst_port"`
-	FailedAuth   int     `json:"failed_auth"`
-	RequestRate  float64 `json:"request_rate"`
-	IPEntropy    float64 `json:"ip_entropy"`
-	EventType    string  `json:"event_type"`
-	AnomalyScore float64 `json:"anomaly_score"`
-	IsAnomalous  bool    `json:"is_anomalous"`
-	Status       string  `json:"status"`
+	SchemaVersion string                 `json:"schema_version"`
+	EventID       string                 `json:"event_id"`
+	SourceEventID string                 `json:"source_event_id"`
+	CorrelationID string                 `json:"correlation_id"`
+	CausationID   string                 `json:"causation_id"`
+	Timestamp     string                 `json:"timestamp"`
+	SrcIP         string                 `json:"src_ip"`
+	DstIP         string                 `json:"dst_ip"`
+	Protocol      string                 `json:"protocol"`
+	PacketSize    int                    `json:"packet_size"`
+	SrcPort       int                    `json:"src_port"`
+	DstPort       int                    `json:"dst_port"`
+	FailedAuth    int                    `json:"failed_auth"`
+	RequestRate   float64                `json:"request_rate"`
+	IPEntropy     float64                `json:"ip_entropy"`
+	EventType     string                 `json:"event_type"`
+	AnomalyScore  float64                `json:"anomaly_score"`
+	IsAnomalous   bool                   `json:"is_anomalous"`
+	Status        string                 `json:"status"`
+	Synthetic     bool                   `json:"synthetic"`
+	ScenarioID    string                 `json:"scenario_id,omitempty"`
+	Producer      map[string]interface{} `json:"producer,omitempty"`
+	Model         map[string]interface{} `json:"model,omitempty"`
 	// O-RAN fields (optional)
 	CellID     string                 `json:"cell_id,omitempty"`
 	RANContext map[string]interface{} `json:"ran_context,omitempty"`
@@ -36,30 +45,53 @@ type AnomalyResult struct {
 
 // ThreatAlert is the final scored alert
 type ThreatAlert struct {
-	ID             string                 `json:"id"`
-	Timestamp      string                 `json:"timestamp"`
-	SrcIP          string                 `json:"src_ip"`
-	DstIP          string                 `json:"dst_ip"`
-	Protocol       string                 `json:"protocol"`
-	DstPort        int                    `json:"dst_port"`
-	EventType      string                 `json:"event_type"`
-	AnomalyScore   float64                `json:"anomaly_score"`
-	ThreatScore    float64                `json:"threat_score"`
-	Severity       string                 `json:"severity"`
-	AlertType      string                 `json:"alert_type"`
-	FailedAttempts int                    `json:"failed_attempts"`
-	Description    string                 `json:"description"`
-	CellID         string                 `json:"cell_id,omitempty"`
-	RANContext     map[string]interface{} `json:"ran_context,omitempty"`
-	Domain         string                 `json:"domain"` // "network" or "telecom"
+	SchemaVersion    string                 `json:"schema_version"`
+	ID               string                 `json:"id"`
+	EventID          string                 `json:"event_id"`
+	SourceEventID    string                 `json:"source_event_id"`
+	CorrelationID    string                 `json:"correlation_id"`
+	CausationID      string                 `json:"causation_id"`
+	Timestamp        string                 `json:"timestamp"`
+	CreatedAt        string                 `json:"created_at"`
+	SrcIP            string                 `json:"src_ip"`
+	DstIP            string                 `json:"dst_ip"`
+	Protocol         string                 `json:"protocol"`
+	DstPort          int                    `json:"dst_port"`
+	EventType        string                 `json:"event_type"`
+	AnomalyScore     float64                `json:"anomaly_score"`
+	ThreatScore      float64                `json:"threat_score"`
+	Severity         string                 `json:"severity"`
+	AlertType        string                 `json:"alert_type"`
+	FailedAttempts   int                    `json:"failed_attempts"`
+	Description      string                 `json:"description"`
+	CellID           string                 `json:"cell_id,omitempty"`
+	RANContext       map[string]interface{} `json:"ran_context,omitempty"`
+	Domain           string                 `json:"domain"` // "network" or "telecom"
+	Synthetic        bool                   `json:"synthetic"`
+	ScenarioID       string                 `json:"scenario_id,omitempty"`
+	ScoreExplanation ScoreExplanation       `json:"score_explanation"`
+	RulesVersion     string                 `json:"rules_version"`
+	Model            map[string]interface{} `json:"model,omitempty"`
+}
+
+type ScoreContribution struct {
+	Rule         string  `json:"rule"`
+	Contribution float64 `json:"contribution"`
+	Reason       string  `json:"reason"`
+}
+
+type ScoreExplanation struct {
+	BaseScore     float64             `json:"base_score"`
+	Contributions []ScoreContribution `json:"contributions"`
+	Total         float64             `json:"total"`
 }
 
 const (
 	inputStream     = "anomaly_results"
 	outputStream    = "threat_alerts"
 	consumerGroup   = "threat_engine_group"
-	consumerName    = "engine_1"
 	alertsSortedSet = "alerts_by_score"
+	alertsTimeSet   = "alerts_by_time"
 	attackerHashKey = "attacker_ips"
 	trafficListKey  = "recent_traffic"
 	statsHashKey    = "dashboard_stats"
@@ -168,62 +200,95 @@ func generateDescription(alert ThreatAlert) string {
 	}
 }
 
-func calculateThreatScore(result AnomalyResult) float64 {
-	score := result.AnomalyScore
+func calculateThreatScore(result AnomalyResult) (float64, ScoreExplanation) {
+	baseScore := math.Max(0, math.Min(1, result.AnomalyScore))
+	score := baseScore
+	contributions := make([]ScoreContribution, 0, 5)
+	addContribution := func(rule string, amount float64, reason string) {
+		before := score
+		score = math.Min(1.0, score+amount)
+		applied := math.Round((score-before)*10000) / 10000
+		if applied > 0 {
+			contributions = append(contributions, ScoreContribution{
+				Rule: rule, Contribution: applied, Reason: reason,
+			})
+		}
+	}
 
 	// Standard threat boosting
 	if result.FailedAuth > 5 {
-		score = math.Min(1.0, score+float64(result.FailedAuth)*0.005)
+		addContribution("failed-auth", float64(result.FailedAuth)*0.005,
+			fmt.Sprintf("%d failed authentication attempts", result.FailedAuth))
 	}
 	if result.RequestRate > 50 {
-		score = math.Min(1.0, score+0.1)
+		addContribution("high-request-rate", 0.10,
+			fmt.Sprintf("request rate %.1f/s exceeds 50/s", result.RequestRate))
 	}
 	if result.EventType == "brute_force" || result.EventType == "port_scan" {
-		score = math.Min(1.0, score+0.15)
+		addContribution("known-network-technique", 0.15,
+			fmt.Sprintf("event classified as %s", result.EventType))
 	}
 	if result.IPEntropy > 0.7 {
-		score = math.Min(1.0, score+0.05)
+		addContribution("high-ip-entropy", 0.05,
+			fmt.Sprintf("IP entropy %.2f exceeds 0.70", result.IPEntropy))
 	}
 
 	// O-RAN/Telecom event boosting — these are inherently high-severity
 	switch result.EventType {
 	case "rogue_basestation":
-		score = math.Min(1.0, score+0.30) // Critical: physical layer attack
+		addContribution("ran-rogue-basestation", 0.30, "rogue cell impersonation affects the RAN trust boundary")
 	case "handover_hijack":
-		score = math.Min(1.0, score+0.25) // High: session hijacking
+		addContribution("ran-handover-hijack", 0.25, "unauthorized mobility control can redirect active sessions")
 	case "signaling_storm":
-		score = math.Min(1.0, score+0.20) // DoS on control plane
+		addContribution("ran-signaling-storm", 0.20, "control-plane signaling volume can exhaust AMF or gNB capacity")
 	case "unauthorized_slice_access":
-		score = math.Min(1.0, score+0.22) // Isolation breach
+		addContribution("ran-slice-isolation", 0.22, "attempt crosses a protected network-slice boundary")
 	case "imsi_catcher":
-		score = math.Min(1.0, score+0.28) // Privacy/identity theft
+		addContribution("ran-identity-capture", 0.28, "subscriber identity capture threatens privacy and authentication")
 	}
 
-	return math.Round(score*10000) / 10000
+	total := math.Round(score*10000) / 10000
+	return total, ScoreExplanation{
+		BaseScore:     math.Round(baseScore*10000) / 10000,
+		Contributions: contributions,
+		Total:         total,
+	}
 }
 
 func main() {
-	// 1. Fetch variables from Railway
 	redisHost := getEnv("REDIS_HOST", "localhost")
 	redisPort := getEnv("REDIS_PORT", "6379")
 	redisPass := getEnv("REDIS_PASSWORD", "")
+	redisUsername := getEnv("REDIS_USERNAME", "default")
 	redisAddr := fmt.Sprintf("%s:%s", redisHost, redisPort)
+	consumerName := getEnv("THREAT_CONSUMER_NAME", "")
+	if consumerName == "" {
+		hostname, _ := os.Hostname()
+		consumerName = fmt.Sprintf("engine-%s-%d", strings.ReplaceAll(hostname, " ", "-"), os.Getpid())
+	}
+	maxRetries, err := strconv.ParseInt(getEnv("STREAM_MAX_RETRIES", "3"), 10, 64)
+	if err != nil || maxRetries < 1 {
+		log.Fatal("[ThreatEngine] STREAM_MAX_RETRIES must be a positive integer")
+	}
+	recoveryIdle, err := time.ParseDuration(getEnv("STREAM_RECOVERY_IDLE", "60s"))
+	if err != nil || recoveryIdle <= 0 {
+		log.Fatal("[ThreatEngine] STREAM_RECOVERY_IDLE must be a positive duration")
+	}
+	recoveryInterval, err := time.ParseDuration(getEnv("STREAM_RECOVERY_INTERVAL", "30s"))
+	if err != nil || recoveryInterval <= 0 {
+		log.Fatal("[ThreatEngine] STREAM_RECOVERY_INTERVAL must be a positive duration")
+	}
 
-	// 2. Debug Log (Crucial to see if variables are reaching the code)
-	log.Printf("[ThreatEngine v3.0] Connecting to Redis at %s", redisAddr)
-	log.Printf("[DEBUG] Auth check - Password Length: %d", len(redisPass))
-
-	// 3. Initialize Client with proper credentials
+	log.Printf("[ThreatEngine v4.0] Connecting to Redis at %s", redisAddr)
 	rdb := redis.NewClient(&redis.Options{
 		Addr:         redisAddr,
-		Username:     "default", // Railway Redis usually requires the 'default' username
+		Username:     redisUsername,
 		Password:     redisPass,
 		DB:           0,
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 5 * time.Second,
 	})
 
-	// 4. Connection Loop
 	for {
 		if err := rdb.Ping(ctx).Err(); err != nil {
 			log.Printf("[ThreatEngine] Waiting for Redis... (%v)", err)
@@ -234,17 +299,33 @@ func main() {
 	}
 	log.Println("[ThreatEngine] Successfully Connected to Redis.")
 
-	err := rdb.XGroupCreateMkStream(ctx, inputStream, consumerGroup, "0").Err()
+	err = rdb.XGroupCreateMkStream(ctx, inputStream, consumerGroup, "0").Err()
 	if err != nil && !strings.Contains(err.Error(), "BUSYGROUP") {
-		log.Printf("[ThreatEngine] Warning creating consumer group: %v", err)
+		log.Fatalf("[ThreatEngine] Could not create consumer group: %v", err)
 	}
 
-	log.Printf("[ThreatEngine] Listening on stream '%s' (network + O-RAN events)...", inputStream)
+	log.Printf("[ThreatEngine] Listening on '%s' as consumer '%s'", inputStream, consumerName)
 
 	processed := 0
-	alertCounter := 0
+	lastRecovery := time.Time{}
 
 	for {
+		if time.Since(lastRecovery) >= recoveryInterval {
+			pending, recoveryErr := recoverPending(rdb, consumerName, recoveryIdle)
+			if recoveryErr != nil && recoveryErr != redis.Nil {
+				log.Printf("[ThreatEngine] Pending recovery error: %v", recoveryErr)
+			} else if len(pending) > 0 {
+				for _, msg := range pending {
+					disposition := processThreatMessage(rdb, msg, maxRetries)
+					if disposition == "published" {
+						processed++
+					}
+					log.Printf("[ThreatEngine] Recovered message %s: %s", msg.ID, disposition)
+				}
+			}
+			lastRecovery = time.Now()
+		}
+
 		streams, err := rdb.XReadGroup(ctx, &redis.XReadGroupArgs{
 			Group:    consumerGroup,
 			Consumer: consumerName,
@@ -263,110 +344,15 @@ func main() {
 
 		for _, stream := range streams {
 			for _, msg := range stream.Messages {
-				data, ok := msg.Values["data"].(string)
-				if !ok {
-					rdb.XAck(ctx, inputStream, consumerGroup, msg.ID)
-					continue
+				disposition := processThreatMessage(rdb, msg, maxRetries)
+				if disposition == "published" {
+					processed++
 				}
-
-				var result AnomalyResult
-				if err := json.Unmarshal([]byte(data), &result); err != nil {
-					log.Printf("[ThreatEngine] JSON parse error: %v", err)
-					rdb.XAck(ctx, inputStream, consumerGroup, msg.ID)
-					continue
+				if disposition != "published" && disposition != "duplicate" {
+					log.Printf("[ThreatEngine] Message %s: %s", msg.ID, disposition)
 				}
-
-				// Calculate threat score
-				threatScore := calculateThreatScore(result)
-				severity := classifySeverity(threatScore)
-				alertType := classifyAlertType(result)
-				domain := getDomain(result.EventType)
-
-				alertCounter++
-				alert := ThreatAlert{
-					ID:             fmt.Sprintf("ALERT-%06d", alertCounter),
-					Timestamp:      result.Timestamp,
-					SrcIP:          result.SrcIP,
-					DstIP:          result.DstIP,
-					Protocol:       result.Protocol,
-					DstPort:        result.DstPort,
-					EventType:      result.EventType,
-					AnomalyScore:   result.AnomalyScore,
-					ThreatScore:    threatScore,
-					Severity:       severity,
-					AlertType:      alertType,
-					FailedAttempts: result.FailedAuth,
-					CellID:         result.CellID,
-					RANContext:     result.RANContext,
-					Domain:         domain,
-				}
-				alert.Description = generateDescription(alert)
-
-				// Only publish alerts for suspicious+ activity
-				if severity != "NORMAL" {
-					alertJSON, _ := json.Marshal(alert)
-
-					// Publish to threat_alerts stream
-					rdb.XAdd(ctx, &redis.XAddArgs{
-						Stream: outputStream,
-						MaxLen: 5000,
-						Values: map[string]interface{}{"data": string(alertJSON)},
-					})
-
-					// Publish to Pub/Sub to trigger real-time WebSocket events in Node.js
-					rdb.Publish(ctx, "sentinel:events", string(alertJSON))
-
-					// Store in sorted set for API queries
-					rdb.ZAdd(ctx, alertsSortedSet, redis.Z{
-						Score:  threatScore,
-						Member: string(alertJSON),
-					})
-
-					// Trim sorted set
-					count, _ := rdb.ZCard(ctx, alertsSortedSet).Result()
-					if count > 1000 {
-						rdb.ZRemRangeByRank(ctx, alertsSortedSet, 0, count-1001)
-					}
-
-					// Track attacker IPs
-					rdb.ZIncrBy(ctx, attackerHashKey, threatScore, result.SrcIP)
-
-					// Track telecom-specific stats
-					if domain == "telecom" {
-						rdb.HIncrBy(ctx, statsHashKey, "telecom_threats", 1)
-					}
-				}
-
-				// Store recent traffic for timeline
-				trafficEntry, _ := json.Marshal(map[string]interface{}{
-					"timestamp":     result.Timestamp,
-					"src_ip":        result.SrcIP,
-					"packet_size":   result.PacketSize,
-					"protocol":      result.Protocol,
-					"event_type":    result.EventType,
-					"anomaly_score": result.AnomalyScore,
-					"threat_score":  threatScore,
-					"severity":      severity,
-					"domain":        domain,
-				})
-				rdb.LPush(ctx, trafficListKey, string(trafficEntry))
-				rdb.LTrim(ctx, trafficListKey, 0, 999)
-
-				// Update dashboard stats
-				rdb.HIncrBy(ctx, statsHashKey, "total_events", 1)
-				if severity != "NORMAL" {
-					rdb.HIncrBy(ctx, statsHashKey, "total_alerts", 1)
-				}
-				if severity == "HIGH" {
-					rdb.HIncrBy(ctx, statsHashKey, "high_threats", 1)
-				}
-
-				rdb.XAck(ctx, inputStream, consumerGroup, msg.ID)
-
-				processed++
-				if processed%20 == 0 {
-					log.Printf("[ThreatEngine] Processed %d events (latest: %s [%s], score=%.3f, severity=%s)",
-						processed, alert.AlertType, domain, threatScore, severity)
+				if processed > 0 && processed%20 == 0 {
+					log.Printf("[ThreatEngine] Atomically processed %d events", processed)
 				}
 			}
 		}

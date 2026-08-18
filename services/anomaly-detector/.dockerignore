@@ -3,4 +3,10 @@ __pycache__/
 *$py.class
 venv/
 env/
+.venv/
+data/
+models/
 .env
+.env.*
+!.env.example
+.token
