@@ -134,7 +134,7 @@ The absence of a test failure is not evidence that runtime behavior is correct w
   AUD-032–035.
 - **ADR:** ADR-0001.
 - **Baseline commit:** `914c836`.
-- **Change commit/PR:** Local change set; commit identifier recorded after final validation.
+- **Change commit/PR:** `35d2dd0` (`feat: establish traceable incident pipeline`); not pushed.
 - **Pre-change behavior:** Events had no stable lineage or schemas; failures were
   acknowledged or stranded; materialized writes were non-atomic; alerts used
   replica-local IDs; browser JWTs appeared in URLs and localStorage; alert order,
