@@ -30,7 +30,7 @@
     },
     "src_port": { "type": "integer", "minimum": 0, "maximum": 65535 },
     "dst_port": { "type": "integer", "minimum": 0, "maximum": 65535 },
-    "protocol": { "enum": ["tcp", "udp", "icmp"] },
+    "protocol": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S" },
     "service": { "type": ["string", "null"], "maxLength": 64 },
     "duration_seconds": { "type": ["number", "null"], "minimum": 0 },
     "src_bytes": { "type": "integer", "minimum": 0, "default": 0 },

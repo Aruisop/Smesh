@@ -41,10 +41,12 @@ evidence without inventing a numeric confidence or malicious probability.
 ## Processing semantics
 
 An observation and processing job commit atomically. Workers claim jobs with
-`FOR UPDATE SKIP LOCKED`, then commit a lease owner and expiry before doing work.
-Expired leases are reclaimable. Completion and failure mutations require the
-current lease owner. Findings and outbox records have database uniqueness
-constraints so at-least-once execution does not duplicate effects.
+`FOR UPDATE SKIP LOCKED`, then commit a lease owner, a unique per-claim fencing
+token, and expiry before doing work. Expired leases are reclaimable. Completion
+and failure mutations require both the worker identity and current fencing
+token, so a delayed attempt cannot mutate a reclaimed job. Findings and outbox
+records have database uniqueness constraints so at-least-once execution does
+not duplicate effects.
 
 This is at-least-once processing with idempotent materialization. It is not a
 claim of exactly-once execution.

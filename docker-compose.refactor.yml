@@ -22,7 +22,6 @@ services:
     command: ["alembic", "upgrade", "head"]
     environment: &control_plane_environment
       SMESH_DATABASE_URL: postgresql+psycopg://sentinelmesh:${SMESH_POSTGRES_PASSWORD}@postgres:5432/sentinelmesh
-      SMESH_COLLECTOR_TOKEN: ${SMESH_COLLECTOR_TOKEN:?set SMESH_COLLECTOR_TOKEN}
       SMESH_WORKER_ID: durable-worker-1
       SMESH_PORT_SCAN_THRESHOLD: ${SMESH_PORT_SCAN_THRESHOLD:-20}
       SMESH_PORT_SCAN_WINDOW_SECONDS: ${SMESH_PORT_SCAN_WINDOW_SECONDS:-60}
@@ -34,7 +33,9 @@ services:
   control-plane-api:
     build:
       context: ./services/control-plane
-    environment: *control_plane_environment
+    environment:
+      <<: *control_plane_environment
+      SMESH_COLLECTOR_TOKEN: ${SMESH_COLLECTOR_TOKEN:?set SMESH_COLLECTOR_TOKEN}
     ports:
       - "8000:8000"
     healthcheck:
@@ -63,6 +64,19 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
+    networks: [refactor_net]
+
+  integration-tests:
+    profiles: ["test"]
+    build:
+      context: ./services/control-plane
+      dockerfile: Dockerfile.test
+    environment:
+      <<: *control_plane_environment
+      SMESH_TEST_DATABASE_URL: postgresql+psycopg://sentinelmesh:${SMESH_POSTGRES_PASSWORD}@postgres:5432/sentinelmesh
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     networks: [refactor_net]
 
   prometheus:

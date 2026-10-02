@@ -268,6 +268,43 @@ The absence of a test failure is not evidence that runtime behavior is correct w
   live PostgreSQL operations remain future branches. Late observations do not
   yet trigger re-evaluation of already-completed later event-time windows.
 
+### AUDIT-ENTRY-2026-10-02-005 — worker lease fencing
+
+- **Finding:** The first implementation compared only the worker ID when
+  completing a job. Compose assigns the same ID to replicas, so a delayed worker
+  could appear to own a job after another replica reclaimed its expired lease.
+- **Change branch:** `refactor/worker-lease-fencing`, based on the phase-one
+  durable control plane branch.
+- **Correction:** Each claim now receives a UUID fencing token. Completion and
+  failure verify both worker ID and token; stale work rolls back instead of
+  updating the current attempt. The correction uses a forward Alembic migration
+  so databases already initialized at revision 0001 can upgrade safely.
+- **Contract correction:** The first audit pass found that the `conn.log` source
+  contract's 16-character protocol limit rejected Zeek's documented
+  `unknown_transport` value. The API and JSON Schema now allow up to 32
+  characters, with a forward widening migration. A parity test compares the
+  JSON Schema fields and protocol constraint to the runtime Pydantic model.
+- **Secret scope:** The collector token is now configured only in the API
+  container. Migration and worker settings allow it to be absent and those
+  processes never receive the API credential.
+- **Metrics correction:** Worker backlog now counts reclaimable expired leases
+  as eligible, while excluding jobs that exhausted their attempt limit.
+- **Worker error-path correction:** A source review caught one stale variable
+  reference after changing processing to accept a claim object. Logging now uses
+  the claim's job ID, and a regression test exercises the exception path.
+- **Verification:** A regression test confirms that a stale token cannot fail
+  the current attempt. PostgreSQL claim/reclaim race verification remains part
+  of the Docker integration pass. CI now runs these integration checks against
+  the isolated Compose PostgreSQL service and stops that service afterward.
+  Local static verification passed 19 tests, skipped the two PostgreSQL tests
+  without a configured database, validated four event contracts, parsed the
+  Compose and CI YAML, and generated the complete three-revision Alembic SQL.
+- **Local Docker result:** Docker Engine 28.4.0 responded to `docker info`, but
+  image export reported an existing image tag and subsequent image inventory
+  and `docker run` calls failed with a containerd content-store I/O error. No
+  integration container reached startup, so the two PostgreSQL tests remain
+  unverified locally; no Docker prune or image removal was attempted.
+
 ## Template for future audit entries
 
 ```markdown

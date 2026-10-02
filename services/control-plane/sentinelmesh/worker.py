@@ -5,7 +5,6 @@ from ipaddress import ip_address
 import logging
 import signal
 import time
-from uuid import UUID
 
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
@@ -13,6 +12,7 @@ from .config import Settings, get_settings
 from .db import get_session_factory
 from .detection import ConnectionFact, detect_port_scan
 from .repository import (
+    ClaimedJob,
     claim_job,
     complete_job,
     eligible_job_count,
@@ -52,7 +52,7 @@ class Worker:
     def stop(self, *_args: object) -> None:
         self.running = False
 
-    def claim(self) -> UUID | None:
+    def claim(self) -> ClaimedJob | None:
         with self.sessions() as session, session.begin():
             return claim_job(
                 session,
@@ -60,12 +60,16 @@ class Worker:
                 lease_seconds=self.settings.worker_lease_seconds,
             )
 
-    def process(self, job_id: UUID) -> str:
+    def process(self, claim: ClaimedJob) -> str:
         started = time.monotonic()
         try:
             with self.sessions() as session, session.begin():
-                job, observation = load_job_observation(session, job_id)
-                if job.status != "processing" or job.lease_owner != self.settings.worker_id:
+                job, observation = load_job_observation(session, claim.job_id)
+                if (
+                    job.status != "processing"
+                    or job.lease_owner != self.settings.worker_id
+                    or job.lease_token != claim.lease_token
+                ):
                     outcome = "stale-owner"
                 else:
                     rows = flow_window(
@@ -108,18 +112,20 @@ class Worker:
 
                     if not complete_job(
                         session,
-                        job_id,
+                        claim.job_id,
                         worker_id=self.settings.worker_id,
+                        lease_token=claim.lease_token,
                     ):
                         raise RuntimeError("processing lease was lost before completion")
         except Exception as error:
-            LOGGER.exception("job %s failed", job_id)
+            LOGGER.exception("job %s failed", claim.job_id)
             with self.sessions() as session, session.begin():
                 outcome = fail_job(
                     session,
-                    job_id,
+                    claim.job_id,
                     error,
                     worker_id=self.settings.worker_id,
+                    lease_token=claim.lease_token,
                 )
         finally:
             PROCESS_SECONDS.observe(time.monotonic() - started)
@@ -139,17 +145,17 @@ class Worker:
     def run(self) -> None:
         while self.running:
             try:
-                job_id = self.claim()
+                claim = self.claim()
             except Exception:
                 LOGGER.exception("could not claim a processing job")
                 PROCESSED_TOTAL.labels("claim-failed").inc()
                 time.sleep(self.settings.worker_poll_seconds)
                 continue
-            if job_id is None:
+            if claim is None:
                 self.update_backlog_metric()
                 time.sleep(self.settings.worker_poll_seconds)
                 continue
-            self.process(job_id)
+            self.process(claim)
 
 
 def main() -> None:

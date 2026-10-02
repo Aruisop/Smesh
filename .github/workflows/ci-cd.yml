@@ -87,6 +87,11 @@ jobs:
           python -m pytest -p no:cacheprovider -q
           cd ../..
           docker compose --env-file .env.refactor.example -f docker-compose.refactor.yml config --quiet
+          docker compose --project-name control-plane-ci --env-file .env.refactor.example -f docker-compose.refactor.yml --profile test run --build --rm integration-tests
+
+      - name: Stop durable control-plane integration stack
+        if: always() && matrix.service == 'control-plane'
+        run: docker compose --project-name control-plane-ci --env-file .env.refactor.example -f docker-compose.refactor.yml --profile test down --remove-orphans
 
       - name: Test API gateway
         if: matrix.service == 'api-gateway'

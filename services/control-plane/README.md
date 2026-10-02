@@ -8,8 +8,9 @@ architecture. It does not replace or mutate the Redis pipeline yet.
 1. A collector sends a strict, measured connection observation.
 2. The API authenticates it and commits both the observation and its processing
    job in one PostgreSQL transaction.
-3. A worker claims a job with `FOR UPDATE SKIP LOCKED`, records a lease owner and
-   expiry, and can reclaim work abandoned by a crashed worker.
+3. A worker claims a job with `FOR UPDATE SKIP LOCKED`, records a lease owner,
+   per-claim fencing token, and expiry, and can reclaim work abandoned by a
+   crashed worker. An earlier attempt cannot complete or fail a newer lease.
 4. A pure detector counts distinct destination ports for the same source and
    destination in a defined event-time window.
 5. A triggered finding, its evidence, an incident link, and an outbox event are
@@ -37,7 +38,10 @@ store incidents or ground truth.
 
 ## Local startup
 
-Create a local environment file from the example and replace both secret values:
+Create a local environment file from the example and replace both secret values.
+Use URL-safe characters for the database password (`A-Z`, `a-z`, `0-9`, `_`,
+`-`) because it is embedded in the PostgreSQL connection URL. The collector token
+is given only to the API container.
 
 ```powershell
 Copy-Item .env.refactor.example .env.refactor
@@ -95,6 +99,13 @@ database:
 alembic upgrade head
 alembic downgrade base
 alembic upgrade head
+```
+
+The isolated Compose stack can run database-backed idempotency and lease fencing
+checks after the migration service succeeds:
+
+```powershell
+docker compose --env-file .env.refactor -f docker-compose.refactor.yml --profile test run --build --rm integration-tests
 ```
 
 ## Deliberate limitations

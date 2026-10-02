@@ -40,7 +40,9 @@ def require_collector(
     authorization: Annotated[str | None, Header()] = None,
     settings: Settings = Depends(get_settings),
 ) -> None:
-    if not token_matches(bearer_token(authorization), settings.collector_token):
+    if not settings.collector_token or not token_matches(
+        bearer_token(authorization), settings.collector_token
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="collector authentication required",

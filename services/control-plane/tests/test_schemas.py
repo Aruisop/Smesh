@@ -30,6 +30,13 @@ def test_schema_normalizes_protocol_and_preserves_timezone():
     assert observation.occurred_at.tzinfo == timezone.utc
 
 
+def test_schema_accepts_unrecognized_measured_protocol_names():
+    observation = ConnectionObservationIn.model_validate(
+        valid_observation(protocol=" UNKNOWN_TRANSPORT ")
+    )
+    assert observation.protocol == "unknown_transport"
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
@@ -37,7 +44,6 @@ def test_schema_normalizes_protocol_and_preserves_timezone():
         {"dst_port": 70000},
         {"src_bytes": -1},
         {"protocol": "   "},
-        {"protocol": "sctp"},
         {"unexpected": "field"},
     ],
 )

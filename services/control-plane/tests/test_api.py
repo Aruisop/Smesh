@@ -62,6 +62,25 @@ def test_ingestion_requires_exact_collector_bearer_token(monkeypatch):
     assert wrong.status_code == 401
 
 
+def test_ingestion_is_closed_when_api_token_is_not_configured():
+    settings = Settings(
+        database_url="postgresql+psycopg://unused:unused@localhost/unused"
+    )
+    api.app.dependency_overrides[get_settings] = lambda: settings
+    api.app.dependency_overrides[session_dependency] = lambda: DummySession()
+    try:
+        with TestClient(api.app) as client:
+            response = client.post(
+                "/v1/observations/connections",
+                json=observation_payload(),
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+    finally:
+        api.app.dependency_overrides.clear()
+
+    assert response.status_code == 401
+
+
 def test_authenticated_ingestion_returns_durable_identity(monkeypatch):
     observation_id = UUID("b1bc167a-9b97-48ef-9a96-2c0d317bdf49")
     settings = Settings(

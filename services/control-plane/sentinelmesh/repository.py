@@ -27,6 +27,12 @@ class IngestResult:
     processing_status: str
 
 
+@dataclass(frozen=True)
+class ClaimedJob:
+    job_id: UUID
+    lease_token: UUID
+
+
 def ingest_observation(session: Session, observation: ConnectionObservationIn) -> IngestResult:
     observation_id = uuid4()
     payload = observation.model_dump(mode="json")
@@ -76,7 +82,7 @@ def claim_job(
     worker_id: str,
     lease_seconds: int,
     now: datetime | None = None,
-) -> UUID | None:
+) -> ClaimedJob | None:
     now = now or datetime.now(timezone.utc)
     # A worker may die during its final permitted attempt. Close that abandoned
     # lease explicitly instead of leaving an unclaimable "processing" row.
@@ -90,6 +96,7 @@ def claim_job(
         .values(
             status="failed",
             lease_owner=None,
+            lease_token=None,
             lease_expires_at=None,
             last_error="processing lease expired after final permitted attempt",
         )
@@ -117,9 +124,11 @@ def claim_job(
     job.status = "processing"
     job.attempts += 1
     job.lease_owner = worker_id
+    lease_token = uuid4()
+    job.lease_token = lease_token
     job.lease_expires_at = now + timedelta(seconds=lease_seconds)
     job.last_error = None
-    return job.id
+    return ClaimedJob(job.id, lease_token)
 
 
 def load_job_observation(session: Session, job_id: UUID) -> tuple[ProcessingJob, Observation]:
@@ -234,6 +243,7 @@ def complete_job(
     job_id: UUID,
     *,
     worker_id: str,
+    lease_token: UUID,
     now: datetime | None = None,
 ) -> bool:
     now = now or datetime.now(timezone.utc)
@@ -243,11 +253,13 @@ def complete_job(
             ProcessingJob.id == job_id,
             ProcessingJob.status == "processing",
             ProcessingJob.lease_owner == worker_id,
+            ProcessingJob.lease_token == lease_token,
         )
         .values(
             status="completed",
             completed_at=now,
             lease_owner=None,
+            lease_token=None,
             lease_expires_at=None,
         )
     )
@@ -260,18 +272,24 @@ def fail_job(
     error: Exception,
     *,
     worker_id: str,
+    lease_token: UUID,
     now: datetime | None = None,
 ) -> str:
     now = now or datetime.now(timezone.utc)
     job = session.get(ProcessingJob, job_id, with_for_update=True)
     if job is None:
         return "missing"
-    if job.status != "processing" or job.lease_owner != worker_id:
+    if (
+        job.status != "processing"
+        or job.lease_owner != worker_id
+        or job.lease_token != lease_token
+    ):
         return "stale-owner"
     exhausted = job.attempts >= job.max_attempts
     job.status = "failed" if exhausted else "retry"
     job.available_at = now + timedelta(seconds=min(300, 2 ** job.attempts))
     job.lease_owner = None
+    job.lease_token = None
     job.lease_expires_at = None
     job.last_error = f"{type(error).__name__}: {error}"[:2000]
     return job.status
@@ -282,8 +300,17 @@ def eligible_job_count(session: Session, *, now: datetime | None = None) -> int:
     return int(
         session.scalar(
             select(func.count()).select_from(ProcessingJob).where(
-                ProcessingJob.status.in_(("queued", "retry")),
-                ProcessingJob.available_at <= now,
+                ProcessingJob.attempts < ProcessingJob.max_attempts,
+                or_(
+                    and_(
+                        ProcessingJob.status.in_(("queued", "retry")),
+                        ProcessingJob.available_at <= now,
+                    ),
+                    and_(
+                        ProcessingJob.status == "processing",
+                        ProcessingJob.lease_expires_at < now,
+                    ),
+                ),
             )
         )
         or 0

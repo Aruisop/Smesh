@@ -21,7 +21,7 @@ class ConnectionObservationIn(BaseModel):
     dst_ip: IPv4Address | IPv6Address
     src_port: int = Field(ge=0, le=65535)
     dst_port: int = Field(ge=0, le=65535)
-    protocol: Literal["tcp", "udp", "icmp"]
+    protocol: str = Field(min_length=1, max_length=32, pattern=r"\S")
     service: str | None = Field(default=None, max_length=64)
     duration_seconds: float | None = Field(default=None, ge=0)
     src_bytes: int = Field(default=0, ge=0)
@@ -42,7 +42,12 @@ class ConnectionObservationIn(BaseModel):
     @field_validator("protocol", mode="before")
     @classmethod
     def normalize_protocol(cls, value: object) -> object:
-        return value.strip().lower() if isinstance(value, str) else value
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip().lower()
+        if not normalized:
+            raise ValueError("protocol must contain a non-whitespace character")
+        return normalized
 
 
 class ObservationAccepted(BaseModel):

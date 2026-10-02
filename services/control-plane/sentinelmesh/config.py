@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     )
 
     database_url: str = Field(min_length=1)
-    collector_token: str = Field(min_length=24)
+    # The worker and migration process do not need the API's collector secret.
+    collector_token: str | None = Field(default=None, min_length=24)
     worker_id: str = "worker-1"
     worker_poll_seconds: float = Field(default=1.0, gt=0, le=60)
     worker_lease_seconds: int = Field(default=30, ge=5, le=3600)
