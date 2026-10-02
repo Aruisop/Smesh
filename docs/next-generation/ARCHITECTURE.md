@@ -191,7 +191,38 @@ NORMAL      < 0.30
 
 The score is a prioritization value, not a calibrated probability.
 
-## Target-state architecture
+## Accepted refactor target (ADR-0002)
+
+The current migration target is a modular Python control plane with two runtime
+roles, rather than an additional set of independently versioned business
+microservices. PostgreSQL owns evidence and workflow state. Prometheus owns
+operational metrics. React remains the user interface.
+
+```mermaid
+flowchart LR
+    SRC["Measured sources and replay adapters"] --> API["Python API role"]
+    API --> DB[("PostgreSQL evidence and jobs")]
+    DB --> WORKER["Python worker role"]
+    WORKER --> DB
+    API --> UI["React investigation UI"]
+    UI --> API
+    API --> PROM[("Prometheus")]
+    WORKER --> PROM
+    PROM --> WORKER
+```
+
+The worker may query a bounded, versioned operational context from Prometheus,
+but every feature used in a decision must be snapshotted with that decision.
+Prometheus is not an incident database or a ground-truth source.
+
+The first side-by-side implementation lives in `services/control-plane` and is
+governed by ADR-0002. The legacy Redis pipeline remains the rollback path while
+its behaviors are migrated behind parity and recovery tests.
+
+## Earlier target-state proposal (superseded by ADR-0002)
+
+This diagram is retained as historical design context. Its additional event
+streams and services are not the accepted implementation target.
 
 The target preserves the useful service boundaries while adding contracts, provenance, durable investigation state, and recoverable delivery.
 

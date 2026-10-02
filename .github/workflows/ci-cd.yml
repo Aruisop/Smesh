@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main", "next-generation-smesh" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "next-generation-smesh" ]
 
 env:
   REGISTRY: ghcr.io
@@ -31,7 +31,8 @@ jobs:
   # CONTINUOUS INTEGRATION (CI)
   # ─────────────────────────────────────────────────────────
   build-and-test:
-    name: Build & Test Microservices
+    name: Build & Test Backends
+    needs: validate-contracts
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -39,7 +40,7 @@ jobs:
     
     strategy:
       matrix:
-        service: [log-generator, anomaly-detector, threat-engine, api-gateway]
+        service: [log-generator, anomaly-detector, threat-engine, api-gateway, control-plane]
 
     steps:
       - name: Checkout repository
@@ -52,7 +53,7 @@ jobs:
           go-version: '1.21'
 
       - name: Set up Python (for Python services)
-        if: matrix.service == 'log-generator' || matrix.service == 'anomaly-detector'
+        if: matrix.service == 'log-generator' || matrix.service == 'anomaly-detector' || matrix.service == 'control-plane'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -77,6 +78,15 @@ jobs:
           cd services/${{ matrix.service }}
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m unittest discover -s tests -v
+
+      - name: Test durable control plane
+        if: matrix.service == 'control-plane'
+        run: |
+          cd services/control-plane
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          python -m pytest -p no:cacheprovider -q
+          cd ../..
+          docker compose --env-file .env.refactor.example -f docker-compose.refactor.yml config --quiet
 
       - name: Test API gateway
         if: matrix.service == 'api-gateway'
@@ -118,6 +128,7 @@ jobs:
 
   build-frontend:
     name: Build Frontend Dashboard
+    needs: validate-contracts
     runs-on: ubuntu-latest
     permissions:
       contents: read

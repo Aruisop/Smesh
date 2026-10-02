@@ -8,6 +8,7 @@ import sys
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_DIR = REPOSITORY_ROOT / "contracts"
 EXPECTED_SCHEMAS = {
+    "connection-observation.v1.schema.json": "https://sentinelmesh.dev/contracts/connection-observation.v1.schema.json",
     "network-event.v1.schema.json": "https://sentinelmesh.dev/contracts/network-event.v1.schema.json",
     "anomaly-result.v1.schema.json": "https://sentinelmesh.dev/contracts/anomaly-result.v1.schema.json",
     "threat-alert.v1.schema.json": "https://sentinelmesh.dev/contracts/threat-alert.v1.schema.json",

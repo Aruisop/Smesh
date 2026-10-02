@@ -1,0 +1,91 @@
+name: sentinelmesh-refactor
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sentinelmesh
+      POSTGRES_USER: sentinelmesh
+      POSTGRES_PASSWORD: ${SMESH_POSTGRES_PASSWORD:?set SMESH_POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinelmesh -d sentinelmesh"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - refactor_postgres_data:/var/lib/postgresql/data
+    networks: [refactor_net]
+
+  migrate:
+    build:
+      context: ./services/control-plane
+    command: ["alembic", "upgrade", "head"]
+    environment: &control_plane_environment
+      SMESH_DATABASE_URL: postgresql+psycopg://sentinelmesh:${SMESH_POSTGRES_PASSWORD}@postgres:5432/sentinelmesh
+      SMESH_COLLECTOR_TOKEN: ${SMESH_COLLECTOR_TOKEN:?set SMESH_COLLECTOR_TOKEN}
+      SMESH_WORKER_ID: durable-worker-1
+      SMESH_PORT_SCAN_THRESHOLD: ${SMESH_PORT_SCAN_THRESHOLD:-20}
+      SMESH_PORT_SCAN_WINDOW_SECONDS: ${SMESH_PORT_SCAN_WINDOW_SECONDS:-60}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [refactor_net]
+
+  control-plane-api:
+    build:
+      context: ./services/control-plane
+    environment: *control_plane_environment
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: [refactor_net]
+
+  control-plane-worker:
+    build:
+      context: ./services/control-plane
+    command: ["python", "-m", "sentinelmesh.worker"]
+    environment: *control_plane_environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: [refactor_net]
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./observability/prometheus/refactor.yml:/etc/prometheus/prometheus.yml:ro
+      - refactor_prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      control-plane-api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [refactor_net]
+
+networks:
+  refactor_net:
+    driver: bridge
+
+volumes:
+  refactor_postgres_data:
+  refactor_prometheus_data:

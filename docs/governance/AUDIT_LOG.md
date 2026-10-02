@@ -98,6 +98,9 @@ The absence of a test failure is not evidence that runtime behavior is correct w
 | AUD-033 | Low | Repository hygiene | Tracked executable, diagnostic text outputs, failed API response JSON, unused assets and no referenced license file | Git tree | NG-REP-001 | Mitigated — executable untracked/ignored; remaining diagnostics and licensing work stays open |
 | AUD-034 | Low | Documentation | README ports/routes, service descriptions, feature counts, cluster wording and maturity claims drift from code | README and deployment guide | Phase 0 documentation pass | Mitigated — baseline claims corrected and capability labels introduced |
 | AUD-035 | Low | Performance | Frontend main bundle exceeds Vite’s warning threshold | Production build output | NG-UI-012 | Mitigated — route/vendor chunks now keep every emitted JS chunk below 500 kB |
+| AUD-036 | High | Data architecture | Authoritative observations, findings, incidents, and analyst feedback have no durable relational record; bounded Redis views cannot reproduce long-lived decisions | Redis delivery/materialization and gateway query paths | ADR-0002 durable control plane | In progress — PostgreSQL schema, ingestion, processing leases, incident links, feedback history, and outbox implemented side-by-side; live recovery/restore tests remain |
+| AUD-037 | High | Model validity | Live NSL-KDD feature values approximate connection/window semantics from single simulator events | Detector `FEATURE_MAPPING` and NSL-KDD definitions | Replace with measured, versioned window features before model migration | Open — durable slice starts with a measured port-window rule; legacy anomaly model remains unchanged |
+| AUD-038 | Medium | Architecture | Sequential business rules span three backend languages and two Redis stream boundaries without a demonstrated scaling requirement | Detector, threat engine, gateway, deployment definitions | ADR-0002 incremental consolidation | In progress — shared Python API/worker package established; legacy Go/Node paths remain for rollback and parity work |
 
 ## Capability-claim audit
 
@@ -217,6 +220,53 @@ The absence of a test failure is not evidence that runtime behavior is correct w
 - **Residual risk:** Windowed feature semantics, telecom evaluation, drift,
   threshold calibration, artifact registry/approval, complete dependency hash
   locking, and runtime model-volume behavior remain open.
+
+### AUDIT-ENTRY-2026-10-02-004 — durable control-plane foundation
+
+- **Backlog/finding IDs:** AUD-031, AUD-036–038.
+- **ADR:** ADR-0002.
+- **Baseline:** `468e215` on `next-generation-smesh`.
+- **Change branch:** `refactor/durable-core-phase-1`; this work was not performed
+  on `main`.
+- **Pre-change behavior:** Redis Streams coordinated detection and scoring while
+  bounded Redis structures held most queryable evidence. No durable incident,
+  feedback, or notification history existed. The repository exposed a metrics
+  endpoint but did not deploy a Prometheus scraper.
+- **Post-change behavior:** A side-by-side Python control plane strictly accepts
+  measured connection observations into PostgreSQL, creates a processing job in
+  the same transaction, leases jobs to workers, and persists versioned findings,
+  incident links, feedback history, and outbox events. A first transparent
+  detector counts distinct destination ports inside a 60-second event-time
+  window. An isolated Compose stack deploys PostgreSQL, migrations, API, worker,
+  and Prometheus.
+- **Security/data review:** Collector ingestion requires a constant-time checked
+  bearer secret with no code default. Secrets are supplied through ignored local
+  configuration. Unknown ingress fields, invalid addresses/ports, negative
+  counters, and timezone-free timestamps are rejected. Containers run under an
+  unprivileged numeric user. No existing secret file or value was read.
+- **Failure/recovery review:** Claims use `FOR UPDATE SKIP LOCKED`, bounded attempts,
+  expiring leases, ownership checks, exponential retry delay, and terminal failed
+  state. Finding, incident link, and outbox writes are idempotent under database
+  uniqueness constraints. Live killed-worker and database-interruption tests are
+  pending because the local Docker daemon was unavailable.
+- **Verification performed:** 15 pytest tests passed on local Python 3.10;
+  production/CI is configured for Python 3.12. Four JSON contracts passed the
+  repository validator. Alembic generated complete transactional PostgreSQL DDL
+  for revision `0001_durable_core`. The refactor Compose configuration parsed
+  successfully. `git diff --check` reported no content error (only Windows line
+  ending notices during inspection).
+- **Verification boundary:** Static migration generation is not a live migration,
+  and unit tests are not PostgreSQL recovery evidence. Container build, migration
+  upgrade/downgrade, duplicate-ingestion concurrency, worker-kill recovery,
+  Prometheus target health, backup, and restore remain unverified.
+- **Rollback:** Stop `docker-compose.refactor.yml`. The existing Compose pipeline
+  and Redis data are unchanged. No production traffic is routed to the new API.
+- **Documentation:** Service runbook, ADR-0002, architecture target, contract
+  catalog, and this audit record were updated in the same branch.
+- **Residual risk:** The legacy anomaly-feature mismatch, identity/UI migration,
+  outbox delivery API, analyst feedback API, full dependency hash locking, and
+  live PostgreSQL operations remain future branches. Late observations do not
+  yet trigger re-evaluation of already-completed later event-time windows.
 
 ## Template for future audit entries
 

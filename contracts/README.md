@@ -19,6 +19,8 @@ and the architecture documentation in the same pull request.
 
 Current contracts:
 
+- `sentinel.connection-observation.v1` — strict measured connection ingress for
+  the durable control plane; unknown top-level fields are rejected.
 - `sentinel.network-event.v1`
 - `sentinel.anomaly-result.v1`
 - `sentinel.threat-alert.v1`

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sentinelmesh.dev/contracts/connection-observation.v1.schema.json",
+  "title": "SentinelMesh Connection Observation v1",
+  "description": "A measured connection record accepted by the durable control plane.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "source_type",
+    "source_record_id",
+    "occurred_at",
+    "src_ip",
+    "dst_ip",
+    "src_port",
+    "dst_port",
+    "protocol"
+  ],
+  "properties": {
+    "schema_version": { "const": "sentinel.connection-observation.v1" },
+    "source_type": { "enum": ["zeek_conn", "replay"] },
+    "source_record_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "src_ip": {
+      "type": "string",
+      "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
+    },
+    "dst_ip": {
+      "type": "string",
+      "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
+    },
+    "src_port": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "dst_port": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "protocol": { "enum": ["tcp", "udp", "icmp"] },
+    "service": { "type": ["string", "null"], "maxLength": 64 },
+    "duration_seconds": { "type": ["number", "null"], "minimum": 0 },
+    "src_bytes": { "type": "integer", "minimum": 0, "default": 0 },
+    "dst_bytes": { "type": "integer", "minimum": 0, "default": 0 },
+    "src_packets": { "type": "integer", "minimum": 0, "default": 0 },
+    "dst_packets": { "type": "integer", "minimum": 0, "default": 0 },
+    "connection_state": { "type": ["string", "null"], "maxLength": 16 },
+    "synthetic": { "type": "boolean", "default": false },
+    "raw": { "type": "object", "default": {} }
+  },
+  "additionalProperties": false
+}
